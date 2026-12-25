@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -35,6 +36,11 @@ int main() {
         sequence[i] = static_cast<std::uint8_t>(i & 0xFFu);
     if (!round_trip(sequence, "byte sequence")) return 1;
 
+    std::vector<std::uint8_t> random_data(16384u);
+    std::mt19937 rng(0x5041364Eu);
+    for (auto& byte : random_data) byte = static_cast<std::uint8_t>(rng() & 0xFFu);
+    if (!round_trip(random_data, "deterministic random data")) return 1;
+
     auto packed = paq6next::Archive::compress(repeated);
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
             std::span<const std::uint8_t>{packed}.first(10u)); }, "truncated header")) return 1;
@@ -49,6 +55,11 @@ int main() {
     if (!must_throw([&] { (void)paq6next::Archive::decompress(bad_version); },
                     "unsupported version")) return 1;
 
+    auto bad_flags = packed;
+    bad_flags[6] = 1u;
+    if (!must_throw([&] { (void)paq6next::Archive::decompress(bad_flags); },
+                    "unsupported flags")) return 1;
+
     if (!must_throw([&] { (void)paq6next::Archive::decompress(packed, 100u); },
                     "output limit")) return 1;
 
@@ -57,6 +68,40 @@ int main() {
     if (!must_throw([&] { (void)paq6next::Archive::decompress(damaged_checksum); },
                     "checksum mismatch")) return 1;
 
-    std::cout << "P6NX archive tests passed.\n";
+    auto truncated_payload = packed;
+    truncated_payload.pop_back();
+    if (!must_throw([&] { (void)paq6next::Archive::decompress(truncated_payload); },
+                    "truncated payload")) return 1;
+
+    auto trailing_data = packed;
+    trailing_data.push_back(0u);
+    if (!must_throw([&] { (void)paq6next::Archive::decompress(trailing_data); },
+                    "trailing payload data")) return 1;
+
+    auto oversized = packed;
+    for (unsigned i = 0; i < 8u; ++i) oversized[8u + i] = 0xFFu;
+    if (!must_throw([&] { (void)paq6next::Archive::decompress(oversized, 1u << 20u); },
+                    "hostile original size")) return 1;
+
+    // Deterministic mutation smoke-fuzzing: every single-byte bit flip must
+    // either be rejected or still decode to the exact original input.
+    for (std::size_t offset = 0; offset < packed.size(); ++offset) {
+        for (unsigned bit = 0; bit < 8u; ++bit) {
+            auto mutated = packed;
+            mutated[offset] ^= static_cast<std::uint8_t>(1u << bit);
+            try {
+                const auto decoded = paq6next::Archive::decompress(mutated, 1u << 20u);
+                if (decoded != repeated) {
+                    std::cerr << "Mutation produced altered output at byte "
+                              << offset << ", bit " << bit << '\n';
+                    return 1;
+                }
+            } catch (const std::exception&) {
+                // Rejection is the expected outcome for damaged archives.
+            }
+        }
+    }
+
+    std::cout << "P6NX archive hardening tests passed.\n";
     return 0;
 }
