@@ -38,5 +38,21 @@ int main() {
     const auto trained = router.route(predictions, 1u, 2u);
     if (trained[0] >= initial[0]) return 3;
     if (router.reliability()[1][2][0] <= router.reliability()[1][2][2]) return 4;
+    if (router.reliability()[0][2][0] != 0u) return 5; // regime isolation
+
+    // Proper-score check: a calibrated neutral predictor must not outrank a
+    // specialist that repeatedly predicts the observed outcome confidently.
+    Router scoring;
+    for (unsigned i = 0; i < 4096u; ++i) {
+        const bool bit = (i & 1u) != 0u;
+        Router::Predictions sample{
+            32768u,
+            static_cast<std::uint16_t>(bit ? 1000u : 64535u),
+            static_cast<std::uint16_t>(bit ? 64535u : 1000u)
+        };
+        scoring.update(sample, bit, 3u, 4u);
+    }
+    if (scoring.reliability()[3][4][1] <= scoring.reliability()[3][4][0]) return 6;
+    if (scoring.reliability()[3][4][2] >= scoring.reliability()[3][4][1]) return 7;
     return 0;
 }
