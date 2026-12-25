@@ -15,6 +15,8 @@
 #include <array>
 #include <limits>
 #include <stdexcept>
+#include <istream>
+#include <ostream>
 
 namespace paq6next {
 namespace {
@@ -65,49 +67,77 @@ constexpr std::array<std::uint32_t, 256> make_crc32_table() noexcept {
 }
 constexpr auto Crc32Table = make_crc32_table();
 
+class Crc32State final {
+public:
+    void update(std::span<const std::uint8_t> data) noexcept {
+        for (const auto byte : data)
+            crc_ = (crc_ >> 8u) ^ Crc32Table[(crc_ ^ byte) & 0xFFu];
+    }
+    [[nodiscard]] std::uint32_t finish() const noexcept { return ~crc_; }
+private:
+    std::uint32_t crc_{0xFFFFFFFFu};
+};
 std::uint32_t crc32(std::span<const std::uint8_t> data) noexcept {
-    std::uint32_t crc = 0xFFFFFFFFu;
-    for (const auto byte : data)
-        crc = (crc >> 8u) ^ Crc32Table[(crc ^ byte) & 0xFFu];
-    return ~crc;
+    Crc32State state;
+    state.update(data);
+    return state.finish();
 }
-void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
-    AdaptiveBitModel global_model;
-    ByteContextModel context_model;
-    SecondOrderByteContextModel second_order_model;
-    RunLengthModel run_model;
-    LogisticGradientMixer<7> mixer;
-    LongRangeMatchModel match_model;
-    FourthOrderByteContextModel fourth_order_model;
-    WordContextModel word_model;
-    SecondarySymbolEstimator sse;
-    for (const auto byte : input) {
-        for (int i = 7; i >= 0; --i) {
-            const bool bit = ((byte >> i) & 1u) != 0u;
-            const std::array<std::uint16_t, 7> predictions{
-                global_model.probability_zero(),
-                context_model.probability_zero(),
-                second_order_model.probability_zero(),
-                run_model.probability_zero(),
-                match_model.probability_zero(static_cast<unsigned>(7 - i)),
-                fourth_order_model.probability_zero(static_cast<unsigned>(7 - i)),
-                word_model.probability_zero(static_cast<unsigned>(7 - i))
-            };
-            const auto mixed_p = mixer.mix(predictions);
-            const auto context = static_cast<std::size_t>(7 - i);
-            const auto final_p = sse.estimate(mixed_p, context);
-            encoder.encode_bit(bit, final_p);
-            sse.update(mixed_p, context, bit);
-            mixer.update(predictions, bit, mixed_p);
-            global_model.update(bit);
-            context_model.update(bit);
-            second_order_model.update(bit);
-            run_model.update(bit);
-            match_model.update(bit);
-            fourth_order_model.update(bit);
-            word_model.update(bit);
+
+class V7EncoderState final {
+public:
+    void process(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
+        for (const auto byte : input) {
+            for (int i = 7; i >= 0; --i) {
+                const bool bit = ((byte >> i) & 1u) != 0u;
+                const std::array<std::uint16_t, 7> predictions{
+                    global_model_.probability_zero(), context_model_.probability_zero(),
+                    second_order_model_.probability_zero(), run_model_.probability_zero(),
+                    match_model_.probability_zero(static_cast<unsigned>(7 - i)),
+                    fourth_order_model_.probability_zero(static_cast<unsigned>(7 - i)),
+                    word_model_.probability_zero(static_cast<unsigned>(7 - i))
+                };
+                const auto mixed_p = mixer_.mix(predictions);
+                const auto context = static_cast<std::size_t>(7 - i);
+                encoder.encode_bit(bit, sse_.estimate(mixed_p, context));
+                sse_.update(mixed_p, context, bit);
+                mixer_.update(predictions, bit, mixed_p);
+                global_model_.update(bit);
+                context_model_.update(bit);
+                second_order_model_.update(bit);
+                run_model_.update(bit);
+                match_model_.update(bit);
+                fourth_order_model_.update(bit);
+                word_model_.update(bit);
+            }
         }
     }
+private:
+    AdaptiveBitModel global_model_;
+    ByteContextModel context_model_;
+    SecondOrderByteContextModel second_order_model_;
+    RunLengthModel run_model_;
+    LogisticGradientMixer<7> mixer_;
+    LongRangeMatchModel match_model_;
+    FourthOrderByteContextModel fourth_order_model_;
+    WordContextModel word_model_;
+    SecondarySymbolEstimator sse_;
+};
+void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
+    V7EncoderState state;
+    state.process(input, encoder);
+}
+std::vector<std::uint8_t> make_header(std::uint64_t original_size,
+                                      std::uint64_t payload_size,
+                                      std::uint32_t checksum) {
+    std::vector<std::uint8_t> header;
+    header.reserve(HeaderSize);
+    header.insert(header.end(), Magic.begin(), Magic.end());
+    append_u16(header, FormatVersion);
+    append_u16(header, 0u);
+    append_u64(header, original_size);
+    append_u64(header, payload_size);
+    append_u32(header, checksum);
+    return header;
 }
 } // namespace
 
@@ -132,6 +162,55 @@ std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input)
     append_u32(result, crc32(input));
     result.insert(result.end(), payload.begin(), payload.end());
     return result;
+}
+
+void Archive::compress(std::istream& input, std::iostream& output) {
+    constexpr std::size_t ChunkSize = 64u * 1024u;
+    const auto archive_start = output.tellp();
+    if (archive_start == std::streampos(-1))
+        throw std::runtime_error("Streaming archive output must be seekable");
+
+    std::array<char, HeaderSize> placeholder{};
+    output.write(placeholder.data(), static_cast<std::streamsize>(placeholder.size()));
+    if (!output) throw std::runtime_error("Cannot reserve P6NX archive header");
+    const auto payload_start = output.tellp();
+    if (payload_start == std::streampos(-1))
+        throw std::runtime_error("Cannot determine P6NX payload position");
+
+    ArithmeticEncoder encoder(output);
+    V7EncoderState models;
+    Crc32State checksum;
+    std::array<std::uint8_t, ChunkSize> buffer{};
+    std::uint64_t original_size = 0u;
+    for (;;) {
+        input.read(reinterpret_cast<char*>(buffer.data()),
+                   static_cast<std::streamsize>(buffer.size()));
+        const auto count = input.gcount();
+        if (count > 0) {
+            const auto chunk_size = static_cast<std::size_t>(count);
+            if (original_size > std::numeric_limits<std::uint64_t>::max() - chunk_size)
+                throw std::length_error("Input is too large for the P6NX container");
+            const auto chunk = std::span<const std::uint8_t>(buffer.data(), chunk_size);
+            models.process(chunk, encoder);
+            checksum.update(chunk);
+            original_size += static_cast<std::uint64_t>(chunk_size);
+        }
+        if (input.eof()) break;
+        if (!input) throw std::runtime_error("Failed while reading streaming input");
+    }
+    (void)encoder.finish();
+    const auto payload_end = output.tellp();
+    if (payload_end == std::streampos(-1) || payload_end < payload_start)
+        throw std::runtime_error("Cannot determine P6NX payload size");
+    const auto payload_size = static_cast<std::uint64_t>(payload_end - payload_start);
+    const auto header = make_header(original_size, payload_size, checksum.finish());
+
+    output.seekp(archive_start);
+    output.write(reinterpret_cast<const char*>(header.data()),
+                 static_cast<std::streamsize>(header.size()));
+    output.seekp(payload_end);
+    output.flush();
+    if (!output) throw std::runtime_error("Failed while finalizing P6NX archive header");
 }
 
 std::vector<std::uint8_t> Archive::decompress(
