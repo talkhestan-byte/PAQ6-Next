@@ -5,6 +5,7 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include "paq6next/byte_context_model.hpp"
 #include "paq6next/run_length_model.hpp"
+#include "paq6next/second_order_byte_context_model.hpp"
 
 #include <array>
 #include <limits>
@@ -56,6 +57,8 @@ std::uint32_t crc32(std::span<const std::uint8_t> data) noexcept {
 void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
     AdaptiveBitModel global_model;
     ByteContextModel context_model;
+    SecondOrderByteContextModel second_order_model;
+    AdaptiveProbabilityMixer order_mixer{128u, 1u};
     AdaptiveProbabilityMixer mixer{128u, 1u};
     RunLengthModel run_model;
     for (const auto byte : input) {
@@ -63,13 +66,17 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
             const bool bit = ((byte >> i) & 1u) != 0u;
             const auto global_p = global_model.probability_zero();
             const auto byte_context_p = context_model.probability_zero();
+            const auto second_order_p = second_order_model.probability_zero();
+            const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
             const auto run_p = run_model.probability_zero();
             const auto context_p = static_cast<std::uint16_t>(
-                (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
+                (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
             encoder.encode_bit(bit, mixer.mix(global_p, context_p));
             mixer.update(global_p, context_p, bit);
+            order_mixer.update(byte_context_p, second_order_p, bit);
             global_model.update(bit);
             context_model.update(bit);
+            second_order_model.update(bit);
             run_model.update(bit);
         }
     }
@@ -123,6 +130,8 @@ std::vector<std::uint8_t> Archive::decompress(
     ArithmeticDecoder decoder{payload};
     AdaptiveBitModel global_model;
     ByteContextModel context_model;
+    SecondOrderByteContextModel second_order_model;
+    AdaptiveProbabilityMixer order_mixer{128u, 1u};
     AdaptiveProbabilityMixer mixer{128u, 1u};
     RunLengthModel run_model;
 
@@ -133,13 +142,17 @@ std::vector<std::uint8_t> Archive::decompress(
         for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
             const auto global_p = global_model.probability_zero();
             const auto byte_context_p = context_model.probability_zero();
+            const auto second_order_p = second_order_model.probability_zero();
+            const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
             const auto run_p = run_model.probability_zero();
             const auto context_p = static_cast<std::uint16_t>(
-                (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
+                (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
             const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
             mixer.update(global_p, context_p, bit);
+            order_mixer.update(byte_context_p, second_order_p, bit);
             global_model.update(bit);
             context_model.update(bit);
+            second_order_model.update(bit);
             run_model.update(bit);
             byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
         }
