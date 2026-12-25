@@ -14,7 +14,8 @@
 namespace paq6next {
 namespace {
 constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
-constexpr std::uint16_t FormatVersion = 1u;
+constexpr std::uint16_t LegacyFormatVersion = 1u;
+constexpr std::uint16_t FormatVersion = 2u;
 constexpr std::size_t HeaderSize = 28u;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -112,7 +113,8 @@ std::vector<std::uint8_t> Archive::decompress(
     for (std::size_t i = 0; i < Magic.size(); ++i)
         if (archive[i] != Magic[i])
             throw std::runtime_error("Invalid P6NX archive signature");
-    if (read_u16(archive, 4u) != FormatVersion)
+    const auto archive_version = read_u16(archive, 4u);
+    if (archive_version != LegacyFormatVersion && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -128,35 +130,60 @@ std::vector<std::uint8_t> Archive::decompress(
 
     const auto payload = archive.subspan(HeaderSize);
     ArithmeticDecoder decoder{payload};
-    AdaptiveBitModel global_model;
-    ByteContextModel context_model;
-    SecondOrderByteContextModel second_order_model;
-    AdaptiveProbabilityMixer order_mixer{128u, 1u};
-    AdaptiveProbabilityMixer mixer{128u, 1u};
-    RunLengthModel run_model;
-
     std::vector<std::uint8_t> output;
     output.reserve(static_cast<std::size_t>(original_size));
-    for (std::uint64_t i = 0; i < original_size; ++i) {
-        std::uint8_t byte = 0u;
-        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
-            const auto global_p = global_model.probability_zero();
-            const auto byte_context_p = context_model.probability_zero();
-            const auto second_order_p = second_order_model.probability_zero();
-            const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
-            const auto run_p = run_model.probability_zero();
-            const auto context_p = static_cast<std::uint16_t>(
-                (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
-            const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
-            mixer.update(global_p, context_p, bit);
-            order_mixer.update(byte_context_p, second_order_p, bit);
-            global_model.update(bit);
-            context_model.update(bit);
-            second_order_model.update(bit);
-            run_model.update(bit);
-            byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+
+    if (archive_version == LegacyFormatVersion) {
+        // Preserve the original P6NX v1 predictor so existing archives remain readable.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        AdaptiveProbabilityMixer mixer{128u, 1u};
+        RunLengthModel run_model;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const auto global_p = global_model.probability_zero();
+                const auto byte_context_p = context_model.probability_zero();
+                const auto run_p = run_model.probability_zero();
+                const auto context_p = static_cast<std::uint16_t>(
+                    (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
+                const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
+                mixer.update(global_p, context_p, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            output.push_back(byte);
         }
-        output.push_back(byte);
+    } else {
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        AdaptiveProbabilityMixer order_mixer{128u, 1u};
+        AdaptiveProbabilityMixer mixer{128u, 1u};
+        RunLengthModel run_model;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const auto global_p = global_model.probability_zero();
+                const auto byte_context_p = context_model.probability_zero();
+                const auto second_order_p = second_order_model.probability_zero();
+                const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
+                const auto run_p = run_model.probability_zero();
+                const auto context_p = static_cast<std::uint16_t>(
+                    (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
+                const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
+                mixer.update(global_p, context_p, bit);
+                order_mixer.update(byte_context_p, second_order_p, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            output.push_back(byte);
+        }
     }
     if (crc32(output) != expected_crc)
         throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
