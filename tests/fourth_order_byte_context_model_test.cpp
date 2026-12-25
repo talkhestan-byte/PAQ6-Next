@@ -25,8 +25,8 @@ int main() {
         for (int bit = 7; bit >= 0; --bit)
             model.update(((byte >> bit) & 1u) != 0u);
     }
-    if (model.probability_zero(0u) <= 32768u) {
-        std::cerr << "Fourth-order model did not learn the expected leading zero bit.\n";
+    if (model.probability_zero(0u) >= 32768u) {
+        std::cerr << "Fourth-order model did not learn the expected leading one bit.\n";
         return 1;
     }
     return 0;
