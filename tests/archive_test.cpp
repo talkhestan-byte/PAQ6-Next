@@ -11,6 +11,9 @@
 #include "paq6next/fourth_order_byte_context_model.hpp"
 #include "paq6next/word_context_model.hpp"
 #include "paq6next/byte_delta_model.hpp"
+#include "paq6next/text_structure_model.hpp"
+#include "paq6next/match_continuation_model.hpp"
+#include "paq6next/bit_position_mixer.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -337,6 +340,50 @@ std::vector<std::uint8_t> make_legacy_v8_archive(const std::vector<std::uint8_t>
     return archive;
 }
 
+std::vector<std::uint8_t> make_legacy_v9_archive(const std::vector<std::uint8_t>& input) {
+    paq6next::ArithmeticEncoder encoder;
+    paq6next::AdaptiveBitModel global_model;
+    paq6next::ByteContextModel context_model;
+    paq6next::SecondOrderByteContextModel second_order_model;
+    paq6next::RunLengthModel run_model;
+    paq6next::LongRangeMatchModel long_match_model;
+    paq6next::FourthOrderByteContextModel fourth_order_model;
+    paq6next::WordContextModel word_model;
+    paq6next::ByteDeltaModel delta_model;
+    paq6next::TextStructureModel text_model;
+    paq6next::MatchContinuationModel continuation_model;
+    paq6next::BitPositionMixer<10> mixer;
+    paq6next::SecondarySymbolEstimator sse;
+    for (const auto byte : input) {
+        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+            const bool bit = ((byte >> (7u - bit_index)) & 1u) != 0u;
+            const std::array<std::uint16_t, 10> predictions{
+                global_model.probability_zero(), context_model.probability_zero(),
+                second_order_model.probability_zero(), run_model.probability_zero(),
+                long_match_model.probability_zero(bit_index), fourth_order_model.probability_zero(bit_index),
+                word_model.probability_zero(bit_index), delta_model.probability_zero(bit_index),
+                text_model.probability_zero(bit_index), continuation_model.probability_zero(bit_index)
+            };
+            const auto mixed_p = mixer.mix(predictions, bit_index);
+            encoder.encode_bit(bit, sse.estimate(mixed_p, bit_index));
+            sse.update(mixed_p, bit_index, bit);
+            mixer.update(predictions, bit, mixed_p, bit_index);
+            global_model.update(bit); context_model.update(bit);
+            second_order_model.update(bit); run_model.update(bit);
+            long_match_model.update(bit); fourth_order_model.update(bit);
+            word_model.update(bit); delta_model.update(bit);
+            text_model.update(bit); continuation_model.update(bit);
+        }
+    }
+    const auto payload = encoder.finish();
+    std::vector<std::uint8_t> archive{'P', '6', 'N', 'X'};
+    append_u16(archive, 9u); append_u16(archive, 0u);
+    append_u64(archive, input.size()); append_u64(archive, payload.size());
+    append_u32(archive, test_crc32(input));
+    archive.insert(archive.end(), payload.begin(), payload.end());
+    return archive;
+}
+
 bool stream_decode_matches(const std::vector<std::uint8_t>& archive,
                            const std::vector<std::uint8_t>& expected) {
     const std::string packed(reinterpret_cast<const char*>(archive.data()),archive.size());
@@ -429,10 +476,17 @@ int main() {
         return 1;
     }
 
+    const auto legacy_v9 = make_legacy_v9_archive(repeated);
+    if (!stream_decode_matches(legacy_v9,repeated) ||
+        paq6next::Archive::decompress(legacy_v9) != repeated) {
+        std::cerr << "Legacy P6NX v9 archive was not decoded correctly.\\n";
+        return 1;
+    }
+
     auto packed = paq6next::Archive::compress(repeated);
     if (!stream_decode_matches(packed,repeated)) return 1;
-    if (packed[4] != 9u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 9.\n";
+    if (packed[4] != 10u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 10.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
