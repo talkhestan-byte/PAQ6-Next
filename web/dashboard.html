@@ -137,7 +137,7 @@ async function processBatch3(kind){
  btn.disabled=true;cancel.disabled=false;cancelBatch[kind]=false;let done=0,failed=0,cancelled=false,total=q.items.length;
  try{
   while(q.items.length){
-   await pauseGate(kind);if(cancelBatch[kind]){cancelled=true;break}
+   await pauseGate(kind);if(!q.items.length)break;if(cancelBatch[kind]){cancelled=true;break}
    const item=q.items.shift();qrender(kind);let file=item;
    try{
     if(item._folderFiles){const packed=await packFolder(item._folderFiles);file=new File([packed],item.name,{type:'application/octet-stream'});}
