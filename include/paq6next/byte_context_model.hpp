@@ -1,6 +1,6 @@
 #pragma once
 
-#include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/compact_adaptive_bit_model.hpp"
 
 #include <array>
 #include <cstdint>
@@ -28,7 +28,7 @@ public:
     }
 
 private:
-    std::array<std::array<AdaptiveBitModel, 8>, 256> models_;
+    std::array<std::array<CompactAdaptiveBitModel, 8>, 256> models_;
     std::uint8_t previous_byte_{0u};
     std::uint8_t current_byte_{0u};
     std::uint8_t bit_index_{0u};
