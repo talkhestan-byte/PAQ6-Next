@@ -2,6 +2,7 @@
 
 #include "paq6next/adaptive_bit_model.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
