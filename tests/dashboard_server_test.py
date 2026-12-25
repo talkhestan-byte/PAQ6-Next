@@ -12,4 +12,19 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(module.safe_name("...", "fallback.bin"), "fallback.bin")
     def test_dashboard_exists(self):
         self.assertTrue((ROOT / "web" / "dashboard.html").is_file())
+    def test_history_is_persisted_in_sqlite(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            old_data, old_archives, old_db = module.DATA, module.ARCHIVES, module.DB
+            try:
+                module.DATA = Path(td) / "data"
+                module.ARCHIVES = module.DATA / "archives"
+                module.DB = module.DATA / "dashboard.sqlite3"
+                module.log_operation("compress", "input.txt", "input.txt.p6nx", "success", 100, 40, 12)
+                db = module.connect_db()
+                row = db.execute("SELECT operation,input_name,output_size,status FROM history").fetchone()
+                db.close()
+                self.assertEqual(tuple(row), ("compress", "input.txt", 40, "success"))
+            finally:
+                module.DATA, module.ARCHIVES, module.DB = old_data, old_archives, old_db
 if __name__ == "__main__": unittest.main()
