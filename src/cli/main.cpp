@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <fstream>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -53,16 +54,24 @@ int main(int argc, char** argv) {
     if (argc == 4 && (std::string_view{argv[1]} == "c" ||
                       std::string_view{argv[1]} == "d")) {
         try {
-            const auto input = read_file(argv[2]);
             if (std::string_view{argv[1]} == "c") {
-                const auto archive = paq6next::Archive::compress(input);
-                write_file(argv[3], archive);
-                std::cout << "Compressed " << input.size() << " bytes into "
-                          << archive.size() << " bytes.\n";
+                if (std::filesystem::absolute(argv[2]) == std::filesystem::absolute(argv[3]))
+                    throw std::runtime_error("Input and output paths must be different");
+                std::ifstream input(argv[2], std::ios::binary);
+                if (!input) throw std::runtime_error("Cannot open input file");
+                const auto original_size = std::filesystem::file_size(argv[2]);
+                std::fstream archive(argv[3], std::ios::binary | std::ios::in |
+                                               std::ios::out | std::ios::trunc);
+                if (!archive) throw std::runtime_error("Cannot create output archive");
+                paq6next::Archive::compress(input, archive);
+                const auto archive_size = std::filesystem::file_size(argv[3]);
+                std::cout << "Stream-compressed " << original_size << " bytes into "
+                          << archive_size << " bytes.\\n";
             } else {
+                const auto input = read_file(argv[2]);
                 const auto output = paq6next::Archive::decompress(input);
                 write_file(argv[3], output);
-                std::cout << "Extracted " << output.size() << " bytes.\n";
+                std::cout << "Extracted " << output.size() << " bytes.\\n";
             }
             return 0;
         } catch (const std::exception& error) {
