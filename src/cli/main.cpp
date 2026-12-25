@@ -9,6 +9,13 @@
 #include <stdexcept>
 #include <string_view>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 void print_usage() {
     std::cout << "PAQ6-Next " << paq6next::version() << '\n'
@@ -20,14 +27,23 @@ void print_usage() {
 
 void publish_temporary_file(const std::filesystem::path& temporary,
                             const std::filesystem::path& destination) {
+#ifdef _WIN32
+    // Replace the destination in one filesystem operation. Both paths are
+    // siblings, so they remain on the same volume.
+    if (!MoveFileExW(temporary.c_str(), destination.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        const auto error = GetLastError();
+        throw std::runtime_error(
+            "Cannot publish completed output file (Windows error " +
+            std::to_string(error) + ")");
+    }
+#else
     std::error_code error;
-    std::filesystem::remove(destination, error);
-    error.clear();
     std::filesystem::rename(temporary, destination, error);
     if (error) {
-        std::filesystem::remove(temporary);
         throw std::runtime_error("Cannot publish completed output file: " + error.message());
     }
+#endif
 }
 }
 
