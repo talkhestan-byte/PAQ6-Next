@@ -110,8 +110,8 @@ int main() {
     }
 
     auto packed = paq6next::Archive::compress(repeated);
-    if (packed[4] != 2u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 2.\n";
+    if (packed[4] != 3u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 3.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
