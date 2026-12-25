@@ -517,7 +517,7 @@ void Archive::decompress(std::istream& input, std::ostream& output,
     if (archive_version != LegacyFormatVersion && archive_version != 2u &&
         archive_version != PreviousFormatVersion && archive_version != 4u &&
         archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != FormatVersion)
+        archive_version != 7u && archive_version != 8u && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(header_span, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
