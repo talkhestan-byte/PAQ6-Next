@@ -44,9 +44,10 @@ The decompressor enforces a default 1 GiB output limit. Pass a larger `max-outpu
 - Fourth-order and word-context hashes are cached and recomputed only when a complete input byte changes the context, avoiding repeated hash work for each bit.
 - The v9 structured-text predictor uses a 128 KiB compact context table. The rolling-history match-continuation predictor uses a 64 KiB byte ring plus a 65,536-entry heap-allocated context table (about 1 MiB); the table is heap-backed so the enlarged model does not consume the Windows thread stack.
 - The v10 sparse long-context predictor adds a 32,768-context compact table (about 512 KiB). The multi-candidate match predictor uses a 64 KiB byte ring and 32,768 entries holding four 64-bit occurrence positions (roughly 1.25 MiB, implementation alignment dependent). Both match tables are heap-backed; memory remains bounded independently of input size.
+- The v11 data-regime predictor uses 10,240 compact probability cells (about 20 KiB) and a 256-byte rolling profile window. Five separate mixer banks are small fixed-size adaptive weight sets; no input-sized classification buffer or pre-scan is required.
 - CRC-32 now uses a 256-entry lookup table instead of eight polynomial steps per byte.
 - Streaming compression and extraction process input/output in 64 KiB buffers. Predictor, mixer and arithmetic-coder state remains alive across chunk boundaries, so chunking does not reset or alter the coding sequence.
-- Streaming compression writes a placeholder header and patches the existing 28-byte P6NX header after payload size and incremental CRC-32 are known. No container version change is needed; the output stream must be seekable.
+- Streaming compression writes a placeholder header and patches the existing 28-byte P6NX header after payload size and incremental CRC-32 are known. No additional header fields are needed; the output stream must be seekable.
 - Streaming extraction reads only the declared payload length, detects truncated payloads, rejects trailing data, verifies CRC-32, and writes through a bounded output buffer. The CLI writes to a temporary file and publishes it only after successful verification.
 - The in-memory span-based APIs remain available. The streaming CLI does not keep the complete source, archive payload or restored output in RAM; memory use is bounded by the fixed model tables and I/O buffers rather than file size.
 
@@ -78,14 +79,14 @@ All integer fields are little-endian. The fixed header is 28 bytes:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 4 | Magic: `P6NX` |
-| 4 | 2 | Format version: 10 for new archives; versions 1 through 9 remain readable |
+| 4 | 2 | Format version: 11 for new archives; versions 1 through 10 remain readable |
 | 6 | 2 | Flags: reserved, must be zero |
 | 8 | 8 | Original size |
 | 16 | 8 | Arithmetic payload size |
 | 24 | 4 | CRC-32 of original data |
 | 28 | variable | Arithmetic-coded payload |
 
-Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds differential byte-transition prediction; version 9 adds structured text contexts, rolling-history match continuation and per-bit-position adaptive mixing. All previous decode paths are retained.
+Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds differential byte-transition prediction; version 9 adds structured text contexts, rolling-history match continuation and per-bit-position adaptive mixing; version 10 adds sparse long-context and four-candidate match prediction; version 11 adds online data-regime detection and five independently trained mixer banks. All previous decode paths are retained.
 
 The container is not compatible with KGB or PAQ6 archives. CRC-32 detects accidental corruption; it is not a cryptographic integrity mechanism.
 
