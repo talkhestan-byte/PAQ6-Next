@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 namespace {
+using namespace paq6next;
 using Bytes=std::vector<std::uint8_t>;
 // Exact v12 predictor ensemble and update order, lifted from archive.cpp so
 // the experiment compares predictors through the same arithmetic coder.
@@ -36,7 +37,7 @@ public:
  std::uint16_t probability_zero(unsigned bp) const {
   const auto regime=data_.regime();
   const std::array<std::uint16_t,15> p{global_.probability_zero(),context_.probability_zero(),second_.probability_zero(),run_.probability_zero(),long_match_.probability_zero(bp),fourth_.probability_zero(bp),word_.probability_zero(bp),delta_.probability_zero(bp),text_.probability_zero(bp),continuation_.probability_zero(bp),sparse_.probability_zero(bp),multi_.probability_zero(bp),data_.probability_zero(bp),numeric_.probability_zero(bp),utf8_.probability_zero(bp)};
-  return mixer_.mix(router_.route(p,regime,bp),regime,bp);
+  const auto mixed=mixer_.mix(router_.route(p,regime,bp),regime,bp);\n   return sse_.estimate(mixed,bp);
  }
  void update(bool bit,unsigned bp) {
   const auto regime=data_.regime();
@@ -57,7 +58,7 @@ template<class Model> Result<Model> measure(const Bytes& data){
  auto t2=std::chrono::steady_clock::now();return{packed.size(),std::chrono::duration<double,std::milli>(t1-t0).count(),std::chrono::duration<double,std::milli>(t2-t1).count(),restored==data};
 }
 void report(const std::string& name,const Bytes& data){
- const auto base=measure<V12Ensemble>(data),hier=measure<paq6next::HierarchicalContextExpertModel>(data);
+ const auto base=measure<V12Ensemble>(data);\n  const auto hier=measure<paq6next::HierarchicalContextExpertModel>(data);
  if(!base.roundtrip||!hier.roundtrip)throw std::runtime_error("round-trip failure: "+name);
  const auto gain=100.0*(static_cast<double>(base.packed)-static_cast<double>(hier.packed))/static_cast<double>(base.packed);
  std::cout<<std::left<<std::setw(18)<<name<<std::right<<std::setw(10)<<data.size()<<std::setw(12)<<base.packed<<std::setw(12)<<hier.packed<<std::setw(10)<<std::fixed<<std::setprecision(2)<<gain<<"%"<<std::setw(12)<<std::setprecision(1)<<base.encode_ms<<std::setw(12)<<hier.encode_ms<<std::setw(12)<<base.decode_ms<<std::setw(12)<<hier.decode_ms<<"\n";
