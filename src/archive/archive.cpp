@@ -1,0 +1,141 @@
+#include "paq6next/archive.hpp"
+
+#include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/adaptive_probability_mixer.hpp"
+#include "paq6next/arithmetic_coder.hpp"
+#include "paq6next/byte_context_model.hpp"
+
+#include <array>
+#include <limits>
+#include <stdexcept>
+
+namespace paq6next {
+namespace {
+constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
+constexpr std::uint16_t FormatVersion = 1u;
+constexpr std::size_t HeaderSize = 28u;
+
+void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
+    out.push_back(static_cast<std::uint8_t>(value));
+    out.push_back(static_cast<std::uint8_t>(value >> 8u));
+}
+void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+    for (unsigned i = 0; i < 4u; ++i)
+        out.push_back(static_cast<std::uint8_t>(value >> (i * 8u)));
+}
+void append_u64(std::vector<std::uint8_t>& out, std::uint64_t value) {
+    for (unsigned i = 0; i < 8u; ++i)
+        out.push_back(static_cast<std::uint8_t>(value >> (i * 8u)));
+}
+std::uint16_t read_u16(std::span<const std::uint8_t> in, std::size_t offset) {
+    return static_cast<std::uint16_t>(in[offset]) |
+           static_cast<std::uint16_t>(static_cast<std::uint16_t>(in[offset + 1u]) << 8u);
+}
+std::uint32_t read_u32(std::span<const std::uint8_t> in, std::size_t offset) {
+    std::uint32_t value = 0u;
+    for (unsigned i = 0; i < 4u; ++i)
+        value |= static_cast<std::uint32_t>(in[offset + i]) << (i * 8u);
+    return value;
+}
+std::uint64_t read_u64(std::span<const std::uint8_t> in, std::size_t offset) {
+    std::uint64_t value = 0u;
+    for (unsigned i = 0; i < 8u; ++i)
+        value |= static_cast<std::uint64_t>(in[offset + i]) << (i * 8u);
+    return value;
+}
+std::uint32_t crc32(std::span<const std::uint8_t> data) noexcept {
+    std::uint32_t crc = 0xFFFFFFFFu;
+    for (const auto byte : data) {
+        crc ^= byte;
+        for (unsigned bit = 0; bit < 8u; ++bit)
+            crc = (crc >> 1u) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
+    }
+    return ~crc;
+}
+void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
+    AdaptiveBitModel global_model;
+    ByteContextModel context_model;
+    AdaptiveProbabilityMixer mixer{128u, 1u};
+    for (const auto byte : input) {
+        for (int i = 7; i >= 0; --i) {
+            const bool bit = ((byte >> i) & 1u) != 0u;
+            const auto global_p = global_model.probability_zero();
+            const auto context_p = context_model.probability_zero();
+            encoder.encode_bit(bit, mixer.mix(global_p, context_p));
+            mixer.update(global_p, context_p, bit);
+            global_model.update(bit);
+            context_model.update(bit);
+        }
+    }
+}
+} // namespace
+
+std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input) {
+    ArithmeticEncoder encoder;
+    encode_payload(input, encoder);
+    const auto payload = encoder.finish();
+
+    if (input.size() > std::numeric_limits<std::uint64_t>::max() ||
+        payload.size() > std::numeric_limits<std::uint64_t>::max())
+        throw std::length_error("Input is too large for the P6NX container");
+
+    std::vector<std::uint8_t> result;
+    result.reserve(HeaderSize + payload.size());
+    result.insert(result.end(), Magic.begin(), Magic.end());
+    append_u16(result, FormatVersion);
+    append_u16(result, 0u); // flags reserved; must be zero in version 1
+    append_u64(result, static_cast<std::uint64_t>(input.size()));
+    append_u64(result, static_cast<std::uint64_t>(payload.size()));
+    append_u32(result, crc32(input));
+    result.insert(result.end(), payload.begin(), payload.end());
+    return result;
+}
+
+std::vector<std::uint8_t> Archive::decompress(
+    std::span<const std::uint8_t> archive, std::uint64_t max_output_size) {
+    if (archive.size() < HeaderSize)
+        throw std::runtime_error("Truncated P6NX archive header");
+    for (std::size_t i = 0; i < Magic.size(); ++i)
+        if (archive[i] != Magic[i])
+            throw std::runtime_error("Invalid P6NX archive signature");
+    if (read_u16(archive, 4u) != FormatVersion)
+        throw std::runtime_error("Unsupported P6NX archive version");
+    if (read_u16(archive, 6u) != 0u)
+        throw std::runtime_error("Unsupported P6NX archive flags");
+
+    const auto original_size = read_u64(archive, 8u);
+    const auto payload_size = read_u64(archive, 16u);
+    const auto expected_crc = read_u32(archive, 24u);
+    if (original_size > max_output_size ||
+        original_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        throw std::length_error("P6NX output exceeds the configured size limit");
+    if (payload_size != static_cast<std::uint64_t>(archive.size() - HeaderSize))
+        throw std::runtime_error("P6NX payload size mismatch");
+
+    const auto payload = archive.subspan(HeaderSize);
+    ArithmeticDecoder decoder{payload};
+    AdaptiveBitModel global_model;
+    ByteContextModel context_model;
+    AdaptiveProbabilityMixer mixer{128u, 1u};
+
+    std::vector<std::uint8_t> output;
+    output.reserve(static_cast<std::size_t>(original_size));
+    for (std::uint64_t i = 0; i < original_size; ++i) {
+        std::uint8_t byte = 0u;
+        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+            const auto global_p = global_model.probability_zero();
+            const auto context_p = context_model.probability_zero();
+            const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
+            mixer.update(global_p, context_p, bit);
+            global_model.update(bit);
+            context_model.update(bit);
+            byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+        }
+        output.push_back(byte);
+    }
+    if (crc32(output) != expected_crc)
+        throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
+    return output;
+}
+
+} // namespace paq6next
