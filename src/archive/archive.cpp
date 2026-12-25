@@ -113,6 +113,7 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
 
 std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input) {
     ArithmeticEncoder encoder;
+    encoder.reserve(input.size());
     encode_payload(input, encoder);
     const auto payload = encoder.finish();
 
