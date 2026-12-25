@@ -5,7 +5,7 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 **Initial target:** Windows 10 and Windows 11 (x64).  
 **Planned portability:** Linux, Android (NDK), and potentially iOS through the same platform-independent C++ core.
 
-> Status: experimental. The project creates and extracts its own P6NX v8 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
+> Status: experimental. The project creates and extracts its own P6NX v9 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
 
 ## Current capabilities
 
@@ -83,7 +83,7 @@ All integer fields are little-endian. The fixed header is 28 bytes:
 | 24 | 4 | CRC-32 of original data |
 | 28 | variable | Arithmetic-coded payload |
 
-Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds the differential byte-transition predictor. All previous decode paths are retained.
+Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 9 adds the differential byte-transition predictor. All previous decode paths are retained.
 
 The container is not compatible with KGB or PAQ6 archives. CRC-32 detects accidental corruption; it is not a cryptographic integrity mechanism.
 
@@ -136,3 +136,7 @@ The dashboard provides file compression and extraction downloads, engine status,
 Security: the service binds to localhost only by default. Remote binding is deliberately disabled unless `PAQ6NEXT_ALLOW_REMOTE=1` is set and a trusted network is used. Do not expose this development service directly to the public internet. Upload limit defaults to 8 GiB and can be changed with `PAQ6NEXT_MAX_UPLOAD`. Extraction retains the CLI's default 1 GiB output safety limit.
 
 The dashboard remains a local-first initial release, not a production deployment service. It supports selecting multiple files or a folder for sequential batch compression/extraction, displays file-by-file queue progress, and can stop the queue after the current file completes. The dashboard now reports actual byte-level progress from the C++ streaming engine, supports immediate cancellation of the active native process, and stops the remaining batch queue after cancellation. Folder selection is packed into one P6PK directory bundle before P6NX compression; relative paths are retained, and extraction validates the bundle paths before producing a ZIP file with the original directory layout. P6PK stores a file count followed by UTF-8 relative paths, 64-bit file lengths and raw file bytes; the outer P6NX CRC protects the complete bundle. The browser ZIP export currently uses classic ZIP32, so folder bundles are limited to 65,535 files and less than 4 GiB total data. The batch queue supports pausing/resuming and reordering or removing pending items. Folder bundles are browser-generated and count toward the configured upload-size limit. Jobs run asynchronously and expose status/progress polling endpoints. Authentication and resumable uploads remain future enhancements. The archive library and operation history are stored under `web-data`; back up this directory to preserve them.
+
+### P6NX v9 predictor upgrade
+
+The v9 writer adds a multi-order match predictor with independent 3-byte and 6-byte history tables. It combines their confidence-weighted votes to predict the next byte. The ensemble mixer is also specialized by bit position: each of the eight bit positions learns its own predictor weights online. The v9 decoder mirrors these updates deterministically. Existing v1-v8 archives remain readable; v9 is a new, backward-readable format revision, not a PAQ6/KGB-compatible stream. These changes are algorithmic candidates and are not claimed to improve every dataset until the real-file benchmark suite confirms the results.
