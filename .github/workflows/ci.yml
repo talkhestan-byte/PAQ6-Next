@@ -33,6 +33,12 @@ jobs:
       - name: Benchmark (Ubuntu)
         if: runner.os == 'Linux'
         run: ./build/paq6next_benchmark
+      - name: Hierarchical context A/B benchmark (Windows)
+        if: runner.os == 'Windows'
+        run: .\\build\\Release\\paq6next_context_ab_benchmark.exe
+      - name: Hierarchical context A/B benchmark (Ubuntu)
+        if: runner.os == 'Linux'
+        run: ./build/paq6next_context_ab_benchmark
       - name: Comprehensive benchmark suite (Windows)
         if: runner.os == 'Windows'
         run: python benchmarks/benchmark_suite.py --exe .\\build\\Release\\paq6next.exe --size-mib 0.03125 --output-dir build\\benchmark-suite-results
