@@ -1,4 +1,7 @@
 import importlib.util
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,6 +21,14 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("multiple", html)
         self.assertIn("processBatch", html)
         self.assertIn("توقف صف", html)
+    @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
+    def test_dashboard_javascript_syntax(self):
+        html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
+        script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".js", encoding="utf-8") as f:
+            f.write(script)
+            f.flush()
+            subprocess.run(["node", "--check", f.name], check=True, capture_output=True, text=True)
     def test_history_is_persisted_in_sqlite(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:
