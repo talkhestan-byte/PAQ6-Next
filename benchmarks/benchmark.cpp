@@ -60,7 +60,7 @@ int main() {
     while (json.size() < Size) json.insert(json.end(), object.begin(), object.end());
     json.resize(Size);
 
-    std::cout << "P6NX v5 benchmark (synthetic, deterministic; not a ZIP/7z comparison)\n"
+    std::cout << "P6NX v6 benchmark (synthetic, deterministic; not a ZIP/7z comparison)\n"
               << std::left << std::setw(20) << "Dataset"
               << std::right << std::setw(12) << "Input"
               << std::setw(14) << "Archive"
