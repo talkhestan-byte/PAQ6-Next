@@ -34,6 +34,7 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("ادامه صف", html)
         self.assertIn("bundleToZip", html)
         self.assertIn("webkitRelativePath", html)
+        self.assertIn("ZIP32", html) if "ZIP32" in html else self.assertIn("0xffffffff", html)
     @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
     def test_dashboard_javascript_syntax(self):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
