@@ -5,6 +5,7 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include "paq6next/byte_context_model.hpp"
 #include "paq6next/run_length_model.hpp"
+#include "paq6next/secondary_symbol_estimator.hpp"
 #include "paq6next/second_order_byte_context_model.hpp"
 
 #include <array>
@@ -15,7 +16,8 @@ namespace paq6next {
 namespace {
 constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
 constexpr std::uint16_t LegacyFormatVersion = 1u;
-constexpr std::uint16_t FormatVersion = 2u;
+constexpr std::uint16_t PreviousFormatVersion = 2u;
+constexpr std::uint16_t FormatVersion = 3u;
 constexpr std::size_t HeaderSize = 28u;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -62,6 +64,7 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
     AdaptiveProbabilityMixer order_mixer{128u, 1u};
     AdaptiveProbabilityMixer mixer{128u, 1u};
     RunLengthModel run_model;
+    SecondarySymbolEstimator sse;
     for (const auto byte : input) {
         for (int i = 7; i >= 0; --i) {
             const bool bit = ((byte >> i) & 1u) != 0u;
@@ -72,7 +75,10 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
             const auto run_p = run_model.probability_zero();
             const auto context_p = static_cast<std::uint16_t>(
                 (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
-            encoder.encode_bit(bit, mixer.mix(global_p, context_p));
+            const auto mixed_p = mixer.mix(global_p, context_p);
+            const auto final_p = sse.estimate(mixed_p, static_cast<std::size_t>(7 - i));
+            encoder.encode_bit(bit, final_p);
+            sse.update(mixed_p, static_cast<std::size_t>(7 - i), bit);
             mixer.update(global_p, context_p, bit);
             order_mixer.update(byte_context_p, second_order_p, bit);
             global_model.update(bit);
@@ -114,7 +120,7 @@ std::vector<std::uint8_t> Archive::decompress(
         if (archive[i] != Magic[i])
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
-    if (archive_version != LegacyFormatVersion && archive_version != FormatVersion)
+    if (archive_version != LegacyFormatVersion && archive_version != PreviousFormatVersion && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -163,6 +169,7 @@ std::vector<std::uint8_t> Archive::decompress(
         AdaptiveProbabilityMixer order_mixer{128u, 1u};
         AdaptiveProbabilityMixer mixer{128u, 1u};
         RunLengthModel run_model;
+        SecondarySymbolEstimator sse;
         for (std::uint64_t i = 0; i < original_size; ++i) {
             std::uint8_t byte = 0u;
             for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
@@ -173,7 +180,11 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto run_p = run_model.probability_zero();
                 const auto context_p = static_cast<std::uint16_t>(
                     (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
-                const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
+                const auto mixed_p = mixer.mix(global_p, context_p);
+                const auto final_p = archive_version == FormatVersion
+                    ? sse.estimate(mixed_p, bit_index) : mixed_p;
+                const bool bit = decoder.decode_bit(final_p);
+                if (archive_version == FormatVersion) sse.update(mixed_p, bit_index, bit);
                 mixer.update(global_p, context_p, bit);
                 order_mixer.update(byte_context_p, second_order_p, bit);
                 global_model.update(bit);
