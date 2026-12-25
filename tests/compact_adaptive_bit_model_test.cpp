@@ -16,7 +16,7 @@ int main() {
         full.update(bit);
         compact.update(bit);
         if (full.probability_zero() != compact.probability_zero()) {
-            std::cerr << "Compact model diverged at update " << i << '\\n';
+            std::cerr << "Compact model diverged at update " << i << '\n';
             return 1;
         }
     }
