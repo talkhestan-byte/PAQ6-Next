@@ -13,7 +13,7 @@ namespace paq6next {
 // Hash collisions are intentional and bounded by the fixed 16-bit table.
 class FourthOrderByteContextModel final {
 public:
-    FourthOrderByteContextModel() : models_(ContextCount * 8u), cached_context_(context_key()) {}
+    FourthOrderByteContextModel() : models_(ContextCount * 8u) { cached_context_ = context_key(); }
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit_index) const noexcept {
         return models_[cached_context_ * 8u + bit_index].probability_zero();
