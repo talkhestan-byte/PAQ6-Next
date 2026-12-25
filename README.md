@@ -40,8 +40,10 @@ The decompressor enforces a default 1 GiB output limit. Pass a larger `max-outpu
 - The second-order and fourth-order tables each use 1 MiB rather than approximately 2 MiB; the word-context table uses 64 KiB rather than approximately 128 KiB; the first-order table uses 4 KiB rather than approximately 8 KiB. Together these changes save about 2.06 MiB per active archive model set on platforms where the original model object occupies four bytes.
 - Fourth-order and word-context hashes are cached and recomputed only when a complete input byte changes the context, avoiding repeated hash work for each bit.
 - CRC-32 now uses a 256-entry lookup table instead of eight polynomial steps per byte.
-- Arithmetic payload storage reserves an initial capacity based on input size, and the finished payload is moved rather than copied.
-- These are implementation-level optimizations. Throughput gains must be measured on target hardware; the CLI still reads each input file and output into memory and streaming I/O remains future work.
+- Streaming compression and extraction process input/output in 64 KiB buffers. Predictor, mixer and arithmetic-coder state remains alive across chunk boundaries, so chunking does not reset or alter the coding sequence.
+- Streaming compression writes a placeholder header and patches the existing 28-byte P6NX header after payload size and incremental CRC-32 are known. No container version change is needed; the output stream must be seekable.
+- Streaming extraction reads only the declared payload length, detects truncated payloads, rejects trailing data, verifies CRC-32, and writes through a bounded output buffer. The CLI writes to a temporary file and publishes it only after successful verification.
+- The in-memory span-based APIs remain available. The streaming CLI does not keep the complete source, archive payload or restored output in RAM; memory use is bounded by the fixed model tables and I/O buffers rather than file size.
 
 ## Benchmark
 
