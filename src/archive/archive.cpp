@@ -450,7 +450,8 @@ std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input)
     return result;
 }
 
-void Archive::compress(std::istream& input, std::iostream& output) {
+void Archive::compress(std::istream& input, std::iostream& output,
+                       ProgressCallback progress) {
     constexpr std::size_t ChunkSize = 64u * 1024u;
     const auto archive_start = output.tellp();
     if (archive_start == std::streampos(-1))
@@ -480,6 +481,8 @@ void Archive::compress(std::istream& input, std::iostream& output) {
             models.process(chunk, encoder);
             checksum.update(chunk);
             original_size += static_cast<std::uint64_t>(chunk_size);
+            if (progress) progress(original_size, original_size +
+                static_cast<std::uint64_t>(std::max<std::streamsize>(0, input.rdbuf()->in_avail())));
         }
         if (input.eof()) break;
         if (!input) throw std::runtime_error("Failed while reading streaming input");
@@ -501,7 +504,7 @@ void Archive::compress(std::istream& input, std::iostream& output) {
 
 
 void Archive::decompress(std::istream& input, std::ostream& output,
-                         std::uint64_t max_output_size) {
+                         std::uint64_t max_output_size, ProgressCallback progress) {
     std::array<std::uint8_t, HeaderSize> header{};
     input.read(reinterpret_cast<char*>(header.data()),
                static_cast<std::streamsize>(header.size()));
@@ -539,9 +542,13 @@ void Archive::decompress(std::istream& input, std::ostream& output,
         if (!output) throw std::runtime_error("Failed while writing extracted data");
         buffered = 0u;
     };
+    std::uint64_t processed = 0u;
     auto emit = [&](std::uint8_t byte) {
         output_buffer[buffered++] = byte;
+        ++processed;
         if (buffered == output_buffer.size()) flush_output();
+        if (progress && (processed % output_buffer.size() == 0u || processed == original_size))
+            progress(processed, original_size);
     };
 
     decode_payload(archive_version, original_size, decoder, emit);
