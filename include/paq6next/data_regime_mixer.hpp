@@ -1,6 +1,7 @@
 #pragma once
 
 #include "paq6next/bit_position_mixer.hpp"
+#include "paq6next/data_type_model.hpp"
 
 #include <array>
 #include <cstddef>
