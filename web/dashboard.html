@@ -132,10 +132,10 @@ installQueueUI('compress');installQueueUI('extract');
 async function processBatch3(kind){
  const q=qstate[kind];if(!q.items.length)return;
  const btn=document.getElementById(kind+'Btn'),cancel=document.getElementById(kind+'Cancel'),info=document.getElementById(kind+'Info');
- btn.disabled=true;cancel.disabled=false;window.cancelBatch[kind]=false;let done=0,failed=0,cancelled=false,total=q.items.length;
+ btn.disabled=true;cancel.disabled=false;cancelBatch[kind]=false;let done=0,failed=0,cancelled=false,total=q.items.length;
  try{
   while(q.items.length){
-   await pauseGate(kind);if(window.cancelBatch[kind]){cancelled=true;break}
+   await pauseGate(kind);if(cancelBatch[kind]){cancelled=true;break}
    const item=q.items.shift();qrender(kind);let file=item;
    try{
     if(item._folderFiles){const packed=await packFolder(item._folderFiles);file=new File([packed],item.name,{type:'application/octet-stream'});}
@@ -143,25 +143,25 @@ async function processBatch3(kind){
     const url='/api/'+(kind==='compress'?'compress':'extract')+'?filename='+encodeURIComponent(file.name);
     const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
     if(!res.ok){let msg=await res.text();try{msg=JSON.parse(msg).error||msg}catch(e){}throw Error(msg)}
-    const created=await res.json(),jobId=created.job_id;window.activeJobs[kind]=jobId;
-    if(window.cancelBatch[kind])await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});
+    const created=await res.json(),jobId=created.job_id;activeJobs[kind]=jobId;
+    if(cancelBatch[kind])await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});
     let job;for(;;){const sr=await fetch('/api/jobs/'+encodeURIComponent(jobId));if(!sr.ok)throw Error('وضعیت عملیات قابل دریافت نیست');job=await sr.json();
      const pct=job.total_bytes?Math.min(100,job.processed_bytes*100/job.total_bytes):job.progress;
-     window.progress(kind+'Progress',true,((done+failed+pct/100)/total)*100);
+     progress(kind+'Progress',true,((done+failed+pct/100)/total)*100);
      info.textContent=(job.status==='cancelling'?'در حال لغو ':kind==='compress'?'در حال فشرده‌سازی ':'در حال استخراج ')+file.name+' — '+Math.floor(pct).toLocaleString('fa-IR')+'٪';
      if(['completed','failed','cancelled'].includes(job.status))break;await sleep3(350);
     }
-    window.activeJobs[kind]=null;if(job.status==='cancelled'){cancelled=true;break}if(job.status==='failed')throw Error(job.error||'عملیات ناموفق بود');
+    activeJobs[kind]=null;if(job.status==='cancelled'){cancelled=true;break}if(job.status==='failed')throw Error(job.error||'عملیات ناموفق بود');
     const dl=await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/download');if(!dl.ok)throw Error('خروجی آماده دریافت نیست');
     const blob=await dl.blob(),name=decodeURIComponent(dl.headers.get('X-Output-Filename')||job.output_name);
-    if(kind==='extract'&&name.toLowerCase().endsWith('.p6pk')){const zip=await bundleToZip(blob);if(zip)window.triggerDownload(zip,name.replace(/\.p6pk$/i,'')+'.zip');else window.triggerDownload(blob,name)}
-    else window.triggerDownload(blob,name);
+    if(kind==='extract'&&name.toLowerCase().endsWith('.p6pk')){const zip=await bundleToZip(blob);if(zip)triggerDownload(zip,name.replace(/\.p6pk$/i,'')+'.zip');else triggerDownload(blob,name)}
+    else triggerDownload(blob,name);
     done++;
-   }catch(e){window.activeJobs[kind]=null;failed++;window.toast(file.name+': '+e.message,true)}
-   window.progress(kind+'Progress',true,((done+failed)/total)*100);
+   }catch(e){activeJobs[kind]=null;failed++;toast(file.name+': '+e.message,true)}
+   progress(kind+'Progress',true,((done+failed)/total)*100);
   }
   info.textContent='پایان صف: '+done.toLocaleString('fa-IR')+' موفق، '+failed.toLocaleString('fa-IR')+' ناموفق، '+q.items.length.toLocaleString('fa-IR')+' در صف باقی‌مانده'+(cancelled?' (لغو شد)':'');
- }finally{window.activeJobs[kind]=null;window.progress(kind+'Progress',false);btn.disabled=false;cancel.disabled=true;window.cancelBatch[kind]=false;qrender(kind)}
+ }finally{activeJobs[kind]=null;progress(kind+'Progress',false);btn.disabled=false;cancel.disabled=true;cancelBatch[kind]=false;qrender(kind)}
 }
 for(const k of ['compress','extract']){
  const b=document.getElementById(k+'Btn');b.addEventListener('click',e=>{e.stopImmediatePropagation();processBatch3(k)},true);
