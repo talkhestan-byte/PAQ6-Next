@@ -77,7 +77,7 @@ def zip_case(source, work):
 def seven_zip_case(exe, source, work):
     packed, out_dir = work / "test.7z", work / "7z-out"
     out_dir.mkdir(exist_ok=True)
-    enc = timed(lambda: subprocess.run([exe, "a", "-t7z", "-mx=9", "-bd", str(packed), str(source)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    enc = timed(lambda: subprocess.run([exe, "a", "-t7z", "-mx=9", "-bd", str(packed), source.name], check=True, cwd=source.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     dec = timed(lambda: subprocess.run([exe, "x", "-y", "-bd", "-o" + str(out_dir), str(packed)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
     if (out_dir / source.name).read_bytes() != source.read_bytes():
         raise RuntimeError("7-Zip round-trip mismatch: " + source.name)
