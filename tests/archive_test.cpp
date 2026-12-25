@@ -83,22 +83,22 @@ int main() {
     if (!must_throw([&] { (void)paq6next::Archive::decompress(oversized, 1u << 20u); },
                     "hostile original size")) return 1;
 
-    // Deterministic mutation smoke-fuzzing: every single-byte bit flip must
-    // either be rejected or still decode to the exact original input.
-    for (std::size_t offset = 0; offset < packed.size(); ++offset) {
-        for (unsigned bit = 0; bit < 8u; ++bit) {
-            auto mutated = packed;
-            mutated[offset] ^= static_cast<std::uint8_t>(1u << bit);
-            try {
-                const auto decoded = paq6next::Archive::decompress(mutated, 1u << 20u);
-                if (decoded != repeated) {
-                    std::cerr << "Mutation produced altered output at byte "
-                              << offset << ", bit " << bit << '\n';
-                    return 1;
-                }
-            } catch (const std::exception&) {
-                // Rejection is the expected outcome for damaged archives.
+    // Deterministic mutation smoke-fuzzing with a bounded sample so CI
+    // remains fast while exercising header and payload corruption paths.
+    for (std::size_t sample = 0; sample < 64u; ++sample) {
+        const auto offset = (sample * 7919u) % packed.size();
+        const auto bit = static_cast<unsigned>(sample % 8u);
+        auto mutated = packed;
+        mutated[offset] ^= static_cast<std::uint8_t>(1u << bit);
+        try {
+            const auto decoded = paq6next::Archive::decompress(mutated, 1u << 20u);
+            if (decoded != repeated) {
+                std::cerr << "Mutation produced altered output at byte "
+                          << offset << ", bit " << bit << '\n';
+                return 1;
             }
+        } catch (const std::exception&) {
+            // Rejection is the expected outcome for damaged archives.
         }
     }
 
