@@ -425,14 +425,14 @@ int main() {
     const auto legacy_v8 = make_legacy_v8_archive(repeated);
     if (!stream_decode_matches(legacy_v8,repeated) ||
         paq6next::Archive::decompress(legacy_v8) != repeated) {
-        std::cerr << "Legacy P6NX v8 archive was not decoded correctly.\\n";
+        std::cerr << "Legacy P6NX v8 archive was not decoded correctly.\n";
         return 1;
     }
 
     auto packed = paq6next::Archive::compress(repeated);
     if (!stream_decode_matches(packed,repeated)) return 1;
-    if (packed[4] != 8u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 8.\n";
+    if (packed[4] != 9u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 9.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
