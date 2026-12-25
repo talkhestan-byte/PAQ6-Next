@@ -61,4 +61,112 @@ async function loadArchives(){const body=$('archiveRows');body.innerHTML='<tr><t
 async function deleteArchive(id){if(!confirm('این آرشیو از فهرست و دیسک حذف شود؟'))return;try{const r=await fetch('/api/archives/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});const d=await r.json();if(!r.ok)throw Error(d.error||'خطا');toast('آرشیو حذف شد.');loadArchives()}catch(e){toast(e.message,true)}}
 async function loadHistory(){const body=$('historyRows');body.innerHTML='<tr><td colspan="7">در حال بارگذاری...</td></tr>';try{const r=await fetch('/api/history');const d=await r.json();if(!r.ok)throw Error(d.error||'خطا');body.innerHTML=d.items.length?d.items.map(x=>'<tr><td>'+(x.operation==='compress'?'فشرده‌سازی':'استخراج')+'</td><td>'+esc(x.input_name)+'</td><td style="color:'+(x.status==='success'?'var(--green)':'var(--red)')+'">'+(x.status==='success'?'موفق':'ناموفق')+'</td><td>'+fmt(x.input_size)+'</td><td>'+fmt(x.output_size)+'</td><td>'+Number(x.duration_ms).toLocaleString('fa-IR')+'</td><td>'+esc(x.created_at)+'</td></tr>').join(''):'<tr><td colspan="7">سابقه‌ای ثبت نشده است.</td></tr>'}catch(e){body.innerHTML='<tr><td colspan="7">'+esc(e.message)+'</td></tr>'}}
 status();
+</script><script>
+(function(){
+const sleep3=ms=>new Promise(r=>setTimeout(r,ms));
+const qstate={compress:{items:[],paused:false,waiters:[]},extract:{items:[],paused:false,waiters:[]}};
+function qrender(k){
+ const host=document.getElementById(k+'Queue'); if(!host)return;
+ const q=qstate[k]; host.innerHTML='';
+ const head=document.createElement('div'); head.className='selected'; head.textContent='صف در انتظار: '+q.items.length.toLocaleString('fa-IR')+' مورد'+(q.paused?' — مکث شده':'');host.appendChild(head);
+ q.items.forEach((f,i)=>{
+  const row=document.createElement('div');row.className='actions';row.style.margin='5px 0';
+  const label=document.createElement('span');label.className='selected';label.style.flex='1';label.textContent=(i+1)+'. '+f.name;row.appendChild(label);
+  [['↑',()=>{if(i>0){[q.items[i-1],q.items[i]]=[q.items[i],q.items[i-1]];qrender(k)}}],['↓',()=>{if(i<q.items.length-1){[q.items[i+1],q.items[i]]=[q.items[i],q.items[i+1]];qrender(k)}}],['حذف',()=>{q.items.splice(i,1);qrender(k)}]].forEach(([t,fn])=>{const b=document.createElement('button');b.className='ghost';b.textContent=t;b.onclick=fn;row.appendChild(b)});
+  host.appendChild(row);
+ });
+}
+function pauseGate(k){const q=qstate[k];if(!q.paused)return Promise.resolve();return new Promise(resolve=>q.waiters.push(resolve))}
+function packFolder(files){
+ const root=(files[0].webkitRelativePath||files[0].name).split('/')[0];
+ const enc=new TextEncoder(),parts=[enc.encode('P6PK'),new Uint8Array(4)];
+ new DataView(parts[1].buffer).setUint32(0,files.length,true);
+ return (async()=>{for(const file of files){let path=file.webkitRelativePath||file.name;path=path.startsWith(root+'/')?path.slice(root.length+1):path;
+  const name=enc.encode(path.replace(/\\/g,'/'));if(!name.length||name.length>4096)throw Error('نام یا مسیر فایل پوشه نامعتبر است.');
+  const meta=new Uint8Array(10),v=new DataView(meta.buffer);v.setUint16(0,name.length,true);v.setBigUint64(2,BigInt(file.size),true);
+  parts.push(meta,name,file);
+ }return new Blob(parts,{type:'application/octet-stream'})})();
+}
+function crc32(buf){let c=0xffffffff;for(const b of new Uint8Array(buf)){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
+async function bundleToZip(blob){
+ const a=await blob.arrayBuffer(),v=new DataView(a),u=new Uint8Array(a);if(u.length<8||String.fromCharCode(...u.slice(0,4))!=='P6PK')return null;
+ const count=v.getUint32(4,true);if(count>100000)throw Error('تعداد فایل‌های آرشیو پوشه غیرمجاز است.');
+ let p=8,locals=[],centrals=[],offset=0;
+ const put16=(x,n)=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,true);x.push(b)};
+ const put32=(x,n)=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n>>>0,true);x.push(b)};
+ for(let i=0;i<count;i++){
+  if(p+10>a.byteLength)throw Error('فهرست آرشیو پوشه ناقص است.');
+  const nl=v.getUint16(p,true),sz=Number(v.getBigUint64(p+2,true));p+=10;
+  if(!nl||nl>4096||p+nl+sz>a.byteLength||!Number.isSafeInteger(sz))throw Error('اطلاعات یکی از فایل‌های پوشه نامعتبر است.');
+  let name=new TextDecoder('utf-8',{fatal:true}).decode(u.slice(p,p+nl));p+=nl;
+  name=name.replace(/\\/g,'/');if(name.startsWith('/')||name.split('/').some(x=>x==='..'||x===''))throw Error('مسیر ناامن در آرشیو پوشه شناسایی شد.');
+  const nb=new TextEncoder().encode(name),data=u.slice(p,p+sz);p+=sz;const crc=crc32(data);
+  const lh=[new Uint8Array([0x50,0x4b,0x03,0x04])];put16(lh,20);put16(lh,0);put16(lh,0);put16(lh,0);put16(lh,0);put32(lh,crc);put32(lh,sz);put32(lh,sz);put16(lh,nb.length);put16(lh,0);lh.push(nb,data);locals.push(...lh);
+  const ch=[new Uint8Array([0x50,0x4b,0x01,0x02])];put16(ch,20);put16(ch,20);put16(ch,0);put16(ch,0);put16(ch,0);put16(ch,0);put32(ch,crc);put32(ch,sz);put32(ch,sz);put16(ch,nb.length);put16(ch,0);put16(ch,0);put16(ch,0);put16(ch,0);put32(ch,0);put32(ch,offset);ch.push(nb);centrals.push(...ch);
+  offset+=30+nb.length+sz;
+ }
+ if(p!==a.byteLength)throw Error('داده اضافی یا ناسازگار در آرشیو پوشه وجود دارد.');
+ const centralSize=centrals.reduce((n,x)=>n+x.length,0),end=[new Uint8Array([0x50,0x4b,0x05,0x06])];put16(end,0);put16(end,0);put16(end,count);put16(end,count);put32(end,centralSize);put32(end,offset);put16(end,0);
+ return new Blob([...locals,...centrals,...end],{type:'application/zip'});
+}
+const originalSetFiles=window.setFiles;
+window.setFiles=function(k,list){
+ originalSetFiles(k,list);
+ const files=Array.from(list||[]);const q=qstate[k];
+ q.items=files.slice();q.paused=false;
+ if(k==='compress'&&files.length&&files.every(x=>x.webkitRelativePath)){
+  const roots=new Set(files.map(x=>x.webkitRelativePath.split('/')[0]));
+  if(roots.size===1){const root=[...roots][0];const pseudo={name:root+'.p6pk',_folderFiles:files};q.items=[pseudo];}
+ }
+ qrender(k);
+};
+function installQueueUI(k){
+ const info=document.getElementById(k+'Info');if(!info)return;
+ const host=document.createElement('div');host.id=k+'Queue';host.className='panel';host.style.marginTop='12px';info.parentNode.insertBefore(host,info.nextSibling);
+ const controls=document.createElement('div');controls.className='actions';controls.style.marginTop='8px';
+ const b=document.createElement('button');b.className='secondary';b.textContent='مکث صف';b.onclick=()=>{qstate[k].paused=true;qrender(k)};
+ const r=document.createElement('button');r.className='secondary';r.textContent='ادامه صف';r.onclick=()=>{const q=qstate[k];q.paused=false;q.waiters.splice(0).forEach(fn=>fn());qrender(k)};
+ controls.append(b,r);host.append(controls);qrender(k);
+}
+installQueueUI('compress');installQueueUI('extract');
+async function processBatch3(kind){
+ const q=qstate[kind];if(!q.items.length)return;
+ const btn=document.getElementById(kind+'Btn'),cancel=document.getElementById(kind+'Cancel'),info=document.getElementById(kind+'Info');
+ btn.disabled=true;cancel.disabled=false;window.cancelBatch[kind]=false;let done=0,failed=0,cancelled=false,total=q.items.length;
+ try{
+  while(q.items.length){
+   await pauseGate(kind);if(window.cancelBatch[kind]){cancelled=true;break}
+   const item=q.items.shift();qrender(kind);let file=item;
+   try{
+    if(item._folderFiles){const packed=await packFolder(item._folderFiles);file=new File([packed],item.name,{type:'application/octet-stream'});}
+    info.textContent='در حال ارسال '+file.name+' — '+(done+failed+1)+' از '+total;
+    const url='/api/'+(kind==='compress'?'compress':'extract')+'?filename='+encodeURIComponent(file.name);
+    const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+    if(!res.ok){let msg=await res.text();try{msg=JSON.parse(msg).error||msg}catch(e){}throw Error(msg)}
+    const created=await res.json(),jobId=created.job_id;window.activeJobs[kind]=jobId;
+    if(window.cancelBatch[kind])await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/cancel',{method:'POST'});
+    let job;for(;;){const sr=await fetch('/api/jobs/'+encodeURIComponent(jobId));if(!sr.ok)throw Error('وضعیت عملیات قابل دریافت نیست');job=await sr.json();
+     const pct=job.total_bytes?Math.min(100,job.processed_bytes*100/job.total_bytes):job.progress;
+     window.progress(kind+'Progress',true,((done+failed+pct/100)/total)*100);
+     info.textContent=(job.status==='cancelling'?'در حال لغو ':kind==='compress'?'در حال فشرده‌سازی ':'در حال استخراج ')+file.name+' — '+Math.floor(pct).toLocaleString('fa-IR')+'٪';
+     if(['completed','failed','cancelled'].includes(job.status))break;await sleep3(350);
+    }
+    window.activeJobs[kind]=null;if(job.status==='cancelled'){cancelled=true;break}if(job.status==='failed')throw Error(job.error||'عملیات ناموفق بود');
+    const dl=await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/download');if(!dl.ok)throw Error('خروجی آماده دریافت نیست');
+    const blob=await dl.blob(),name=decodeURIComponent(dl.headers.get('X-Output-Filename')||job.output_name);
+    if(kind==='extract'&&name.toLowerCase().endsWith('.p6pk')){const zip=await bundleToZip(blob);if(zip)window.triggerDownload(zip,name.replace(/\.p6pk$/i,'')+'.zip');else window.triggerDownload(blob,name)}
+    else window.triggerDownload(blob,name);
+    done++;
+   }catch(e){window.activeJobs[kind]=null;failed++;window.toast(file.name+': '+e.message,true)}
+   window.progress(kind+'Progress',true,((done+failed)/total)*100);
+  }
+  info.textContent='پایان صف: '+done.toLocaleString('fa-IR')+' موفق، '+failed.toLocaleString('fa-IR')+' ناموفق، '+q.items.length.toLocaleString('fa-IR')+' در صف باقی‌مانده'+(cancelled?' (لغو شد)':'');
+ }finally{window.activeJobs[kind]=null;window.progress(kind+'Progress',false);btn.disabled=false;cancel.disabled=true;window.cancelBatch[kind]=false;qrender(kind)}
+}
+for(const k of ['compress','extract']){
+ const b=document.getElementById(k+'Btn');b.addEventListener('click',e=>{e.stopImmediatePropagation();processBatch3(k)},true);
+}
+const oldCancel=window.cancelActive;
+window.cancelActive=async function(k){const q=qstate[k];q.paused=false;q.waiters.splice(0).forEach(fn=>fn());return oldCancel(k)};
+})();
 </script></body></html>
