@@ -267,7 +267,6 @@ std::vector<std::uint8_t> Archive::decompress(
             }
             output.push_back(byte);
         }
-    }
     } else {
         // P6NX v6 adds a hashed fourth-order byte-context predictor to v5.
         AdaptiveBitModel global_model;
