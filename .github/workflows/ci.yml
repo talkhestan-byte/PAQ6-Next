@@ -19,3 +19,9 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Benchmark (Windows)
+        if: runner.os == 'Windows'
+        run: .\build\Release\paq6next_benchmark.exe
+      - name: Benchmark (Ubuntu)
+        if: runner.os == 'Linux'
+        run: ./build/paq6next_benchmark
