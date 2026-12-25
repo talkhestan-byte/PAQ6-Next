@@ -1,5 +1,7 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include <stdexcept>
+#include <array>
+#include <algorithm>
 #include <utility>
 namespace paq6next {
 namespace {
@@ -74,6 +76,22 @@ bool ArithmeticDecoder::read_bit() noexcept {
     const auto bi=bit_position_/8u;
     const auto shift=7u-static_cast<unsigned>(bit_position_%8u);
     ++bit_position_; return ((input_[bi]>>shift)&1u)!=0u;
+}
+bool ArithmeticDecoder::finish_input() noexcept {
+    if (!stream_) return input_valid_;
+    try {
+        std::array<char, 4096> discard{};
+        while (stream_bytes_remaining_ != 0u) {
+            const auto request = static_cast<std::streamsize>(
+                std::min<std::uint64_t>(stream_bytes_remaining_, discard.size()));
+            stream_->read(discard.data(), request);
+            const auto received = stream_->gcount();
+            if (received <= 0) { input_valid_ = false; break; }
+            stream_bytes_remaining_ -= static_cast<std::uint64_t>(received);
+            if (received != request) { input_valid_ = false; break; }
+        }
+    } catch (...) { input_valid_ = false; }
+    return input_valid_;
 }
 bool ArithmeticDecoder::decode_bit(std::uint16_t p_zero) noexcept {
     if (p_zero==0u) p_zero=1u;
