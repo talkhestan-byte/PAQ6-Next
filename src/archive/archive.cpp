@@ -7,6 +7,7 @@
 #include "paq6next/run_length_model.hpp"
 #include "paq6next/secondary_symbol_estimator.hpp"
 #include "paq6next/second_order_byte_context_model.hpp"
+#include "paq6next/logistic_gradient_mixer.hpp"
 
 #include <array>
 #include <limits>
@@ -16,8 +17,9 @@ namespace paq6next {
 namespace {
 constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
 constexpr std::uint16_t LegacyFormatVersion = 1u;
-constexpr std::uint16_t PreviousFormatVersion = 2u;
-constexpr std::uint16_t FormatVersion = 3u;
+constexpr std::uint16_t PreviousFormatVersion = 3u;
+constexpr std::uint16_t SseFormatVersion = 3u;
+constexpr std::uint16_t FormatVersion = 4u;
 constexpr std::size_t HeaderSize = 28u;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -61,26 +63,24 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
     AdaptiveBitModel global_model;
     ByteContextModel context_model;
     SecondOrderByteContextModel second_order_model;
-    AdaptiveProbabilityMixer order_mixer{128u, 1u};
-    AdaptiveProbabilityMixer mixer{128u, 1u};
     RunLengthModel run_model;
+    LogisticGradientMixer<4> mixer;
     SecondarySymbolEstimator sse;
     for (const auto byte : input) {
         for (int i = 7; i >= 0; --i) {
             const bool bit = ((byte >> i) & 1u) != 0u;
-            const auto global_p = global_model.probability_zero();
-            const auto byte_context_p = context_model.probability_zero();
-            const auto second_order_p = second_order_model.probability_zero();
-            const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
-            const auto run_p = run_model.probability_zero();
-            const auto context_p = static_cast<std::uint16_t>(
-                (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
-            const auto mixed_p = mixer.mix(global_p, context_p);
-            const auto final_p = sse.estimate(mixed_p, static_cast<std::size_t>(7 - i));
+            const std::array<std::uint16_t, 4> predictions{
+                global_model.probability_zero(),
+                context_model.probability_zero(),
+                second_order_model.probability_zero(),
+                run_model.probability_zero()
+            };
+            const auto mixed_p = mixer.mix(predictions);
+            const auto context = static_cast<std::size_t>(7 - i);
+            const auto final_p = sse.estimate(mixed_p, context);
             encoder.encode_bit(bit, final_p);
-            sse.update(mixed_p, static_cast<std::size_t>(7 - i), bit);
-            mixer.update(global_p, context_p, bit);
-            order_mixer.update(byte_context_p, second_order_p, bit);
+            sse.update(mixed_p, context, bit);
+            mixer.update(predictions, bit);
             global_model.update(bit);
             context_model.update(bit);
             second_order_model.update(bit);
@@ -162,7 +162,8 @@ std::vector<std::uint8_t> Archive::decompress(
             }
             output.push_back(byte);
         }
-    } else {
+    } else if (archive_version <= PreviousFormatVersion) {
+        // Preserve the exact v2/v3 context-mixing decoder for existing archives.
         AdaptiveBitModel global_model;
         ByteContextModel context_model;
         SecondOrderByteContextModel second_order_model;
@@ -181,12 +182,42 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto context_p = static_cast<std::uint16_t>(
                     (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
                 const auto mixed_p = mixer.mix(global_p, context_p);
-                const auto final_p = archive_version == FormatVersion
+                const auto final_p = archive_version == SseFormatVersion
                     ? sse.estimate(mixed_p, bit_index) : mixed_p;
                 const bool bit = decoder.decode_bit(final_p);
-                if (archive_version == FormatVersion) sse.update(mixed_p, bit_index, bit);
+                if (archive_version == SseFormatVersion) sse.update(mixed_p, bit_index, bit);
                 mixer.update(global_p, context_p, bit);
                 order_mixer.update(byte_context_p, second_order_p, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            output.push_back(byte);
+        }
+    } else {
+        // P6NX v4: logistic gradient mixing followed by adaptive SSE.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LogisticGradientMixer<4> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 4> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero()
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit);
                 global_model.update(bit);
                 context_model.update(bit);
                 second_order_model.update(bit);
