@@ -14,6 +14,7 @@
 #include <iostream>
 #include <random>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -210,6 +211,22 @@ std::vector<std::uint8_t> make_legacy_v6_archive(
     return archive;
 }
 
+bool stream_decode_matches(const std::vector<std::uint8_t>& archive,
+                           const std::vector<std::uint8_t>& expected) {
+    const std::string packed(reinterpret_cast<const char*>(archive.data()),archive.size());
+    std::istringstream input(packed,std::ios::in|std::ios::binary);
+    std::ostringstream output(std::ios::out|std::ios::binary);
+    try { paq6next::Archive::decompress(input,output); }
+    catch (const std::exception& error) {
+        std::cerr<<"Streaming legacy decode failed: "<<error.what()<<'\\n';
+        return false;
+    }
+    const auto restored=output.str();
+    return restored.size()==expected.size() &&
+        std::equal(restored.begin(),restored.end(),expected.begin(),
+                   [](char a,std::uint8_t b){return static_cast<std::uint8_t>(a)==b;});
+}
+
 template <typename F>
 bool must_throw(F&& action, const char* label) {
     try { action(); }
@@ -236,6 +253,7 @@ int main() {
     if (!round_trip(random_data, "deterministic random data")) return 1;
 
     const auto legacy_archive = make_legacy_v1_archive(repeated);
+    if (!stream_decode_matches(legacy_archive,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_archive) != repeated) {
         std::cerr << "Legacy P6NX v1 archive was not decoded correctly.\n";
         return 1;
@@ -243,6 +261,7 @@ int main() {
 
     for (const auto version : {2u, 3u}) {
         const auto legacy = make_legacy_v2_or_v3_archive(repeated, static_cast<std::uint16_t>(version));
+    if (!stream_decode_matches(legacy,repeated)) return 1;
         if (paq6next::Archive::decompress(legacy) != repeated) {
             std::cerr << "Legacy P6NX v" << version << " archive was not decoded correctly.\n";
             return 1;
@@ -250,18 +269,21 @@ int main() {
     }
 
     const auto legacy_v5 = make_legacy_v5_archive(repeated);
+    if (!stream_decode_matches(legacy_v5,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_v5) != repeated) {
         std::cerr << "Legacy P6NX v5 archive was not decoded correctly.\\n";
         return 1;
     }
 
     const auto legacy_v6 = make_legacy_v6_archive(repeated);
+    if (!stream_decode_matches(legacy_v6,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_v6) != repeated) {
         std::cerr << "Legacy P6NX v6 archive was not decoded correctly.\\n";
         return 1;
     }
 
     auto packed = paq6next::Archive::compress(repeated);
+    if (!stream_decode_matches(packed,repeated)) return 1;
     if (packed[4] != 7u || packed[5] != 0u) {
         std::cerr << "New archives must use P6NX format version 7.\n";
         return 1;
