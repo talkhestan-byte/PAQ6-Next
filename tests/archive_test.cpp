@@ -8,6 +8,7 @@
 #include "paq6next/secondary_symbol_estimator.hpp"
 #include "paq6next/logistic_gradient_mixer.hpp"
 #include "paq6next/long_range_match_model.hpp"
+#include "paq6next/fourth_order_byte_context_model.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -166,6 +167,49 @@ std::vector<std::uint8_t> make_legacy_v5_archive(
     return archive;
 }
 
+std::vector<std::uint8_t> make_legacy_v6_archive(
+    const std::vector<std::uint8_t>& input) {
+    paq6next::ArithmeticEncoder encoder;
+    paq6next::AdaptiveBitModel global_model;
+    paq6next::ByteContextModel context_model;
+    paq6next::SecondOrderByteContextModel second_order_model;
+    paq6next::RunLengthModel run_model;
+    paq6next::LongRangeMatchModel match_model;
+    paq6next::FourthOrderByteContextModel fourth_order_model;
+    paq6next::LogisticGradientMixer<6> mixer;
+    paq6next::SecondarySymbolEstimator sse;
+    for (const auto byte : input) {
+        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+            const bool bit = ((byte >> (7u - bit_index)) & 1u) != 0u;
+            const std::array<std::uint16_t, 6> predictions{
+                global_model.probability_zero(), context_model.probability_zero(),
+                second_order_model.probability_zero(), run_model.probability_zero(),
+                match_model.probability_zero(bit_index),
+                fourth_order_model.probability_zero(bit_index)
+            };
+            const auto mixed_p = mixer.mix(predictions);
+            encoder.encode_bit(bit, sse.estimate(mixed_p, bit_index));
+            sse.update(mixed_p, bit_index, bit);
+            mixer.update(predictions, bit);
+            global_model.update(bit);
+            context_model.update(bit);
+            second_order_model.update(bit);
+            run_model.update(bit);
+            match_model.update(bit);
+            fourth_order_model.update(bit);
+        }
+    }
+    const auto payload = encoder.finish();
+    std::vector<std::uint8_t> archive{'P', '6', 'N', 'X'};
+    append_u16(archive, 6u);
+    append_u16(archive, 0u);
+    append_u64(archive, input.size());
+    append_u64(archive, payload.size());
+    append_u32(archive, test_crc32(input));
+    archive.insert(archive.end(), payload.begin(), payload.end());
+    return archive;
+}
+
 template <typename F>
 bool must_throw(F&& action, const char* label) {
     try { action(); }
@@ -211,9 +255,15 @@ int main() {
         return 1;
     }
 
+    const auto legacy_v6 = make_legacy_v6_archive(repeated);
+    if (paq6next::Archive::decompress(legacy_v6) != repeated) {
+        std::cerr << "Legacy P6NX v6 archive was not decoded correctly.\\n";
+        return 1;
+    }
+
     auto packed = paq6next::Archive::compress(repeated);
-    if (packed[4] != 6u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 6.\n";
+    if (packed[4] != 7u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 7.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
