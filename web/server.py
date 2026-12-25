@@ -83,11 +83,13 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
             cancelled = job["cancel_requested"]
         if cancelled:
             output.unlink(missing_ok=True)
+            Path(str(output) + ".paq6next.tmp").unlink(missing_ok=True)
             log_operation(operation, source_name, output_name, "cancelled", source.stat().st_size, 0, elapsed, "Cancelled by user")
             with JOB_LOCK:
                 job.update(status="cancelled", error="عملیات به درخواست کاربر لغو شد.", progress=0.0)
         elif return_code != 0:
             output.unlink(missing_ok=True)
+            Path(str(output) + ".paq6next.tmp").unlink(missing_ok=True)
             message = "\\n".join(messages)[-3000:] or f"فرایند با کد {return_code} متوقف شد."
             log_operation(operation, source_name, output_name, "failed", source.stat().st_size, 0, elapsed, message)
             with JOB_LOCK:
@@ -106,6 +108,7 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
                 job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size)
     except Exception as exc:
         output.unlink(missing_ok=True)
+        Path(str(output) + ".paq6next.tmp").unlink(missing_ok=True)
         with JOB_LOCK:
             JOBS[job_id].update(status="failed", error=str(exc))
         try:
