@@ -1,5 +1,11 @@
 #include "paq6next/archive.hpp"
+#include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/adaptive_probability_mixer.hpp"
+#include "paq6next/arithmetic_coder.hpp"
+#include "paq6next/byte_context_model.hpp"
+#include "paq6next/run_length_model.hpp"
 
+#include <array>
 #include <cstdint>
 #include <iostream>
 #include <random>
@@ -41,7 +47,7 @@ int main() {
     for (auto& byte : random_data) byte = static_cast<std::uint8_t>(rng() & 0xFFu);
     if (!round_trip(random_data, "deterministic random data")) return 1;
 
-    auto packed = paq6next::Archive::compress(repeated);
+    const auto legacy_archive = make_legacy_v1_archive(repeated);\n    if (paq6next::Archive::decompress(legacy_archive) != repeated) {\n        std::cerr << "Legacy P6NX v1 archive was not decoded correctly.\\n";\n        return 1;\n    }\n\n    auto packed = paq6next::Archive::compress(repeated);
     if (packed[4] != 2u || packed[5] != 0u) {
         std::cerr << "New archives must use P6NX format version 2.\\n";
         return 1;
