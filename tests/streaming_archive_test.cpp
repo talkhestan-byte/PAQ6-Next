@@ -4,6 +4,7 @@
 #include <iostream>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 int main() {
@@ -27,6 +28,36 @@ int main() {
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(streamed.data()),streamed.size()));
     if (restored!=input) {
         std::cerr<<"Chunked archive round-trip failed.\n"; return 1;
+    }
+
+    std::istringstream archive_input(streamed,std::ios::in|std::ios::binary);
+    std::ostringstream extracted(std::ios::out|std::ios::binary);
+    paq6next::Archive::decompress(archive_input,extracted);
+    if (extracted.str()!=source) {
+        std::cerr<<"Streaming archive extraction differs from source.\\n"; return 1;
+    }
+
+    bool rejected_truncated=false;
+    try {
+        std::istringstream short_archive(streamed.substr(0,streamed.size()-1u),
+                                         std::ios::in|std::ios::binary);
+        std::ostringstream discarded(std::ios::out|std::ios::binary);
+        paq6next::Archive::decompress(short_archive,discarded);
+    } catch (const std::exception&) { rejected_truncated=true; }
+    if (!rejected_truncated) {
+        std::cerr<<"Streaming extraction accepted a truncated payload.\\n"; return 1;
+    }
+
+    auto damaged=streamed;
+    damaged[24]^=1;
+    bool rejected_checksum=false;
+    try {
+        std::istringstream damaged_archive(damaged,std::ios::in|std::ios::binary);
+        std::ostringstream discarded(std::ios::out|std::ios::binary);
+        paq6next::Archive::decompress(damaged_archive,discarded);
+    } catch (const std::exception&) { rejected_checksum=true; }
+    if (!rejected_checksum) {
+        std::cerr<<"Streaming extraction accepted a bad checksum.\\n"; return 1;
     }
 
     std::istringstream empty_input(std::string{},std::ios::in|std::ios::binary);
