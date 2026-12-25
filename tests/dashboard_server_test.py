@@ -28,6 +28,11 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("cancelActive", html)
         self.assertIn("processed_bytes", html)
         self.assertIn("توقف صف", html)
+        self.assertIn("P6PK", html)
+        self.assertIn("مکث صف", html)
+        self.assertIn("ادامه صف", html)
+        self.assertIn("bundleToZip", html)
+        self.assertIn("webkitRelativePath", html)
     @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
     def test_dashboard_javascript_syntax(self):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
