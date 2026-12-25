@@ -36,5 +36,26 @@ int main() {
         std::cerr << "Binary profile was not classified as binary/general.\n";
         return 1;
     }
+    paq6next::DataTypeModel structured_model;
+    constexpr std::string_view structured = "{\\"key\\":123,\\"value\\":[1,2,3]}\\n";
+    for (unsigned pass = 0; pass < 20u; ++pass)
+        for (const unsigned char c : structured)
+            for (int bit = 7; bit >= 0; --bit)
+                structured_model.update(((c >> bit) & 1u) != 0u);
+    if (structured_model.regime() != 3u) {
+        std::cerr << "Structured-text profile was not classified correctly.\\n";
+        return 1;
+    }
+
+    paq6next::DataTypeModel high_byte_model;
+    for (unsigned pass = 0; pass < 20u; ++pass) {
+        for (const std::uint8_t value : {std::uint8_t{0xD0u}, std::uint8_t{0xB0u}})
+            for (int bit = 7; bit >= 0; --bit)
+                high_byte_model.update(((value >> bit) & 1u) != 0u);
+    }
+    if (high_byte_model.regime() != 4u) {
+        std::cerr << "High-byte profile was not classified correctly.\\n";
+        return 1;
+    }
     return 0;
 }
