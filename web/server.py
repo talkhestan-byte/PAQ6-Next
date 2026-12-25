@@ -48,6 +48,8 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
                                    text=True, encoding="utf-8", errors="replace", bufsize=1)
         with JOB_LOCK:
             JOBS[job_id]["process"] = process
+            if JOBS[job_id]["cancel_requested"]:
+                process.terminate()
         messages = []
         assert process.stderr is not None
         for line in process.stderr:
@@ -144,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not job:
                     return self.send_json(404, {"error": "عملیات پیدا نشد."})
                 if len(parts) == 4 and parts[3] == "download":
-                    if job["status"] != "completed" or job["operation"] != "extract":
+                    if job["status"] != "completed":
                         return self.send_json(409, {"error": "خروجی هنوز آماده نیست."})
                     target = job["output"]
                     filename = job["output_name"]
