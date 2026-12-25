@@ -481,8 +481,7 @@ void Archive::compress(std::istream& input, std::iostream& output,
             models.process(chunk, encoder);
             checksum.update(chunk);
             original_size += static_cast<std::uint64_t>(chunk_size);
-            if (progress) progress(original_size, original_size +
-                static_cast<std::uint64_t>(std::max<std::streamsize>(0, input.rdbuf()->in_avail())));
+            if (progress) progress(original_size, 0u);
         }
         if (input.eof()) break;
         if (!input) throw std::runtime_error("Failed while reading streaming input");
