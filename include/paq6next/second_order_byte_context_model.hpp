@@ -9,7 +9,7 @@
 namespace paq6next {
 
 // Second-order byte context: each bit is conditioned on the two preceding
-// bytes and its position within the current byte. The 2 MiB model table is
+// bytes and its position within the current byte. The 1 MiB compact model table is
 // heap-backed so it does not consume the comparatively small Windows stack.
 class SecondOrderByteContextModel final {
 public:
