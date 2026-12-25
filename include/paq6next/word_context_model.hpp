@@ -15,7 +15,7 @@ namespace paq6next {
 // handled identically by encoder and decoder without locale dependencies.
 class WordContextModel final {
 public:
-    WordContextModel() : models_(ContextCount * 8u), cached_context_(context_key()) {}
+    WordContextModel() : models_(ContextCount * 8u) { cached_context_ = context_key(); }
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit_index) const noexcept {
         return models_[cached_context_ * 8u + bit_index].probability_zero();
