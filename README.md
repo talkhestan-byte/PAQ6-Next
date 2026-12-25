@@ -29,6 +29,8 @@ Build with CMake, then:
 ```powershell
 .\build\Release\paq6next.exe c input.bin output.p6nx
 .\build\Release\paq6next.exe d output.p6nx restored.bin
+# Optional: raise the default 1 GiB extraction safety limit
+.\build\Release\paq6next.exe d output.p6nx restored.bin 10737418240
 .\build\Release\paq6next.exe --version
 ```
 
