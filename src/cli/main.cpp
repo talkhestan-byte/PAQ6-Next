@@ -79,7 +79,7 @@ int main(int argc, char** argv) {
                                                        std::ios::out | std::ios::trunc);
                 if (!archive) throw std::runtime_error("Cannot create temporary archive");
                 paq6next::Archive::compress(input, archive, [&](std::uint64_t done, std::uint64_t) {
-                    std::cerr << "P6PROGRESS " << done << ' ' << original_size << '\\n' << std::flush;
+                    std::cerr << "P6PROGRESS " << done << ' ' << original_size << '\n' << std::flush;
                 });
                 archive.close();
                 if (!archive) throw std::runtime_error("Failed to close temporary archive");
@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
                 }
                 paq6next::Archive::decompress(archive, output, max_output_size,
                     [&](std::uint64_t done, std::uint64_t total) {
-                        std::cerr << "P6PROGRESS " << done << ' ' << total << '\\n' << std::flush;
+                        std::cerr << "P6PROGRESS " << done << ' ' << total << '\n' << std::flush;
                     });
                 output.close();
                 if (!output) throw std::runtime_error("Failed to close extracted output file");
