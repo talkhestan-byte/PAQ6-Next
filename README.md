@@ -13,14 +13,15 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 - Adaptive global, first-order, second-order and hashed fourth-order byte-context estimators.
 - Deterministic word/token-context predictor. ASCII letters, digits and underscore plus UTF-8 bytes form tokens; punctuation and whitespace delimit them. No locale-dependent tokenization is used.
 - Run-length and hashed long-range match predictors.
+- Differential byte-transition predictor conditioned on the previous byte and bit position.
 - Fixed-point logistic gradient mixing and context-conditioned secondary symbol estimation (SSE).
-- P6NX v7 writer with original size, payload size, version/flags and CRC-32 integrity check.
-- Decoder compatibility paths for P6NX v1 through v6.
+- P6NX v8 writer with original size, payload size, version/flags and CRC-32 integrity check.
+- Decoder compatibility paths for P6NX v1 through v7.
 - Bounded-memory streaming compression and extraction in the CLI and C++ archive API.
 - Automated round-trip, legacy compatibility, malformed-input and deterministic mutation tests on Windows and Ubuntu.
 - A deterministic synthetic benchmark executable reporting archive size and encode/decode time.
 
-P6NX v7 combines seven predictors: global, first-order byte context, second-order byte context, run-length, long-range match, fourth-order byte context and word/token context.
+P6NX v8 combines eight predictors: global, first-order byte context, second-order byte context, run-length, long-range match, fourth-order byte context, word/token context and differential byte-transition prediction.
 
 ## Command line
 
@@ -51,27 +52,27 @@ The decompressor enforces a default 1 GiB output limit. Pass a larger `max-outpu
 
 Build target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.
 
-## P6NX container (v7 writer, v1-v6 reader)
+## P6NX container (v8 writer, v1-v7 reader)
 
 All integer fields are little-endian. The fixed header is 28 bytes:
 
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 4 | Magic: `P6NX` |
-| 4 | 2 | Format version: 7 for new archives; versions 1 through 6 remain readable |
+| 4 | 2 | Format version: 8 for new archives; versions 1 through 7 remain readable |
 | 6 | 2 | Flags: reserved, must be zero |
 | 8 | 8 | Original size |
 | 16 | 8 | Arithmetic payload size |
 | 24 | 4 | CRC-32 of original data |
 | 28 | variable | Arithmetic-coded payload |
 
-Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor. All previous decode paths are retained.
+Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds the differential byte-transition predictor. All previous decode paths are retained.
 
 The container is not compatible with KGB or PAQ6 archives. CRC-32 detects accidental corruption; it is not a cryptographic integrity mechanism.
 
 ## Design goals
 
-- Richer adaptive context models and specialized predictors.
+- Richer adaptive context models and specialized predictors, including differential byte transitions.
 - Gradient-trained context mixing and secondary symbol estimation.
 - A stable library boundary so Android/iOS front ends can reuse the same core.
 - Reproducible tests and benchmarks before performance claims.
