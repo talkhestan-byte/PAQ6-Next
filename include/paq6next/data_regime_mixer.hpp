@@ -9,7 +9,7 @@
 
 namespace paq6next {
 
-// Five independently trained bit-position ensembles. Only the currently detected
+// Six independently trained bit-position ensembles. Only the currently detected
 // data regime is updated, allowing text/numeric/structured/binary regions to learn
 // different predictor weights without resetting the shared predictors.
 template <std::size_t N>
