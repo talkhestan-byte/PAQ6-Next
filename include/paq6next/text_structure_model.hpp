@@ -25,9 +25,9 @@ public:
         if (++bits_ != 8u) return;
 
         const auto cls = classify(current_);
-        if (cls == 0u) {
+        if (cls == 0u || cls == 6u) {
             finish_token();
-            separator_class_ = 0u;
+            separator_class_ = cls;
             token_length_ = 0u;
             token_hash_ = FnvOffset;
         } else {
