@@ -120,7 +120,7 @@ std::vector<std::uint8_t> Archive::decompress(
         if (archive[i] != Magic[i])
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
-    if (archive_version != LegacyFormatVersion && archive_version != PreviousFormatVersion && archive_version != FormatVersion)
+    if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
