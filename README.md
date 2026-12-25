@@ -12,10 +12,11 @@ A cross-platform compression project inspired by the PAQ6/KGB architecture.
 - C++20 compression core with no Windows-only dependencies.
 - 32-bit arithmetic coder.
 - Adaptive global and first-order byte-context estimators.
-- Adaptive probability mixer.
+- Adaptive probability mixer with a run-length predictor for repeated-byte sequences.
 - P6NX v1 archive container with original size, payload size, version/flags and CRC-32 integrity check.
 - CLI commands for file compression and extraction.
-- Automated round-trip and corruption tests on Windows and Ubuntu.
+- Automated round-trip, malformed-input and deterministic mutation tests on Windows and Ubuntu.
+- A deterministic synthetic benchmark executable reporting archive size and encode/decode time.
 
 ## Command line
 
@@ -27,9 +28,9 @@ Build with CMake, then:
 .\build\Release\paq6next.exe --version
 ```
 
-The decompressor enforces a default 1 GiB output limit. The current model is intentionally a small baseline; some inputs, especially already-compressed files, may become larger.
+The decompressor enforces a default 1 GiB output limit. The current model is experimental and may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; its results are not a substitute for testing your own files or a direct ZIP/7z comparison.
 
-## P6NX v1 container
+## Benchmark\n\nBuild target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.\n\n## P6NX v1 container
 
 All integer fields are little-endian. The fixed header is 28 bytes:
 
@@ -47,7 +48,7 @@ The container is not compatible with KGB or PAQ6 archives.
 
 ## Design goals
 
-- Richer adaptive context models, run-length and specialized predictors.
+- Richer adaptive context models and specialized predictors.
 - Improved adaptive mixers and secondary symbol estimation (SSE).
 - A stable library boundary so Android/iOS front ends can reuse the same core.
 - Reproducible tests and benchmarks before performance claims.
