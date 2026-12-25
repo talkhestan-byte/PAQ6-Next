@@ -651,7 +651,7 @@ void decode_payload(std::uint16_t archive_version, std::uint64_t original_size,
         }
     } else {
         // P6NX v11: online data-regime detection, a regime-conditioned predictor,
-        // and independently trained mixers for five data classes.
+        // and independently trained mixers for six data classes.
         AdaptiveBitModel global_model;
         ByteContextModel context_model;
         SecondOrderByteContextModel second_order_model;
