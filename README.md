@@ -156,3 +156,25 @@ P6NX v11 adds a streaming-safe online data-regime classifier with a 256-byte rol
 The next learning stage adds four bounded hashed context experts using 1-, 2-, 4- and 8-byte histories. They learn in parallel and a deterministic prequential-log-loss router adjusts their influence per bit position. Arithmetic-coder round-trip tests cover empty, repeated, structured and random inputs.
 
 This candidate is not yet enabled in archive v12. It must first demonstrate a reproducible net compression gain that justifies its memory and CPU cost. Existing archive formats and decoders remain unchanged.
+
+
+### Hierarchical context A/B experiment
+
+A separate model-level benchmark compares the experimental 1/2/4/8-byte
+hierarchical context experts against the existing first-order byte-context
+model using the same arithmetic coder. It reports arithmetic payload bytes,
+encode/decode time and round-trip status on deterministic repeated-byte, text,
+CSV, JSON, numeric and random inputs. Run it after building:
+
+```powershell
+.\\build\\Release\\paq6next_context_ab_benchmark.exe
+```
+
+```bash
+./build/paq6next_context_ab_benchmark
+```
+
+This is a controlled predictor experiment, not a comparison of complete P6NX
+archive versions and not a real-world corpus benchmark. The hierarchical model
+must still be evaluated against the full v12 ensemble and representative
+corpora before promotion.
