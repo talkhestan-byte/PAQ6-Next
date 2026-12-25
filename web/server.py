@@ -90,9 +90,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed=urlparse(self.path); params=parse_qs(parsed.query)
         exe=find_exe()
-        if not exe: return self.send_json(503,{"error":"فایل اجرایی PAQ6-Next پیدا نشد."})
         try:
             if parsed.path in ("/api/compress","/api/extract"):
+                if not exe: raise RuntimeError("فایل اجرایی PAQ6-Next پیدا نشد.")
                 raw=params.get("filename",["input.bin"])[0]
                 source_name=safe_name(raw,"input.bin")
                 with tempfile.TemporaryDirectory(prefix="paq6next-") as td:
@@ -128,6 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 (ARCHIVES/row["disk_name"]).unlink(missing_ok=True); db.execute("DELETE FROM archives WHERE id=?",(archive_id,)); db.commit(); db.close()
                 return self.send_json(200,{"ok":True})
             if parsed.path == "/api/benchmark":
+                if not exe: raise RuntimeError("فایل اجرایی PAQ6-Next پیدا نشد.")
                 length=int(self.headers.get("Content-Length","0"))
                 if length>4096: raise ValueError("درخواست بیش از حد بزرگ است.")
                 body=json.loads(self.rfile.read(length) or b"{}")
