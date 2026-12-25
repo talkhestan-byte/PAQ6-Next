@@ -129,6 +129,43 @@ std::vector<std::uint8_t> make_legacy_v2_or_v3_archive(
     return archive;
 }
 
+std::vector<std::uint8_t> make_legacy_v4_archive(
+    const std::vector<std::uint8_t>& input) {
+    paq6next::ArithmeticEncoder encoder;
+    paq6next::AdaptiveBitModel global_model;
+    paq6next::ByteContextModel context_model;
+    paq6next::SecondOrderByteContextModel second_order_model;
+    paq6next::RunLengthModel run_model;
+    paq6next::LogisticGradientMixer<4> mixer;
+    paq6next::SecondarySymbolEstimator sse;
+    for (const auto byte : input) {
+        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+            const bool bit = ((byte >> (7u - bit_index)) & 1u) != 0u;
+            const std::array<std::uint16_t, 4> predictions{
+                global_model.probability_zero(), context_model.probability_zero(),
+                second_order_model.probability_zero(), run_model.probability_zero()
+            };
+            const auto mixed_p = mixer.mix(predictions);
+            encoder.encode_bit(bit, sse.estimate(mixed_p, bit_index));
+            sse.update(mixed_p, bit_index, bit);
+            mixer.update(predictions, bit);
+            global_model.update(bit);
+            context_model.update(bit);
+            second_order_model.update(bit);
+            run_model.update(bit);
+        }
+    }
+    const auto payload = encoder.finish();
+    std::vector<std::uint8_t> archive{'P', '6', 'N', 'X'};
+    append_u16(archive, 4u);
+    append_u16(archive, 0u);
+    append_u64(archive, input.size());
+    append_u64(archive, payload.size());
+    append_u32(archive, test_crc32(input));
+    archive.insert(archive.end(), payload.begin(), payload.end());
+    return archive;
+}
+
 std::vector<std::uint8_t> make_legacy_v5_archive(
     const std::vector<std::uint8_t>& input) {
     paq6next::ArithmeticEncoder encoder;
@@ -267,6 +304,13 @@ int main() {
             std::cerr << "Legacy P6NX v" << version << " archive was not decoded correctly.\n";
             return 1;
         }
+    }
+
+    const auto legacy_v4 = make_legacy_v4_archive(repeated);
+    if (paq6next::Archive::decompress(legacy_v4) != repeated ||
+        !stream_decode_matches(legacy_v4,repeated)) {
+        std::cerr << "Legacy P6NX v4 archive was not decoded correctly.\\n";
+        return 1;
     }
 
     const auto legacy_v5 = make_legacy_v5_archive(repeated);
