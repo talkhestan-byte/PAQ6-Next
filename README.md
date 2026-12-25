@@ -5,32 +5,52 @@ A cross-platform compression project inspired by the PAQ6/KGB architecture.
 **Initial target:** Windows 10 and Windows 11 (x64).  
 **Planned portability:** Linux, Android (NDK), and potentially iOS through the same platform-independent C++ core.
 
-> Status: early foundation. This repository does not yet contain a complete PAQ6-compatible encoder/decoder. Compatibility and compression performance will only be claimed after verified test vectors and benchmarks.
+> Status: experimental early compressor. The repository now creates and extracts its own P6NX v1 container, but it is not a PAQ6/KGB-compatible implementation. Compression performance has not yet been benchmarked.
+
+## Current capabilities
+
+- C++20 compression core with no Windows-only dependencies.
+- 32-bit arithmetic coder.
+- Adaptive global and first-order byte-context estimators.
+- Adaptive probability mixer.
+- P6NX v1 archive container with original size, payload size, version/flags and CRC-32 integrity check.
+- CLI commands for file compression and extraction.
+- Automated round-trip and corruption tests on Windows and Ubuntu.
+
+## Command line
+
+Build with CMake, then:
+
+```powershell
+.\build\Release\paq6next.exe c input.bin output.p6nx
+.\build\Release\paq6next.exe d output.p6nx restored.bin
+.\build\Release\paq6next.exe --version
+```
+
+The decompressor enforces a default 1 GiB output limit. The current model is intentionally a small baseline; some inputs, especially already-compressed files, may become larger.
+
+## P6NX v1 container
+
+All integer fields are little-endian. The fixed header is 28 bytes:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | Magic: `P6NX` |
+| 4 | 2 | Format version: 1 |
+| 6 | 2 | Flags: reserved, must be zero |
+| 8 | 8 | Original size |
+| 16 | 8 | Arithmetic payload size |
+| 24 | 4 | CRC-32 of original data |
+| 28 | variable | Arithmetic-coded payload |
+
+The container is not compatible with KGB or PAQ6 archives.
 
 ## Design goals
 
-- C++20 compression core with no Windows-only dependencies.
-- Adaptive context models, run-length models, specialized predictors, two adaptive mixers, SSE, and arithmetic coding.
-- A command-line interface for Windows first.
+- Richer adaptive context models, run-length and specialized predictors.
+- Improved adaptive mixers and secondary symbol estimation (SSE).
 - A stable library boundary so Android/iOS front ends can reuse the same core.
-- Explicit format/versioning and corruption detection.
 - Reproducible tests and benchmarks before performance claims.
-
-## Planned layout
-
-- `include/paq6next/`: public C++ API
-- `src/core/`: stream and bit-level primitives
-- `src/models/`: context, match, run-length and specialized models
-- `src/mixers/`: adaptive mixers
-- `src/sse/`: secondary symbol estimation
-- `src/coder/`: arithmetic encoder/decoder
-- `src/archive/`: container format and checksums
-- `src/cli/`: command-line application
-- `platform/windows/`: Windows integration
-- `platform/android/`: future Android NDK bridge
-- `tests/`: unit, round-trip and compatibility tests
-- `benchmarks/`: speed and compression-ratio benchmarks
-- `docs/`: format and architecture notes
 
 ## Build
 
@@ -39,6 +59,7 @@ Requirements: CMake 3.24+, a C++20 compiler (Visual Studio 2022 17.4+ recommende
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 .\build\Release\paq6next.exe --version
 ```
 
@@ -54,6 +75,6 @@ If code is copied or adapted from KGB/PAQ6, preserve its applicable GPL notices 
 2. Tested arithmetic coder and bitstream primitives.
 3. Predictor/model interfaces and run-length model.
 4. Adaptive mixers and SSE.
-5. Archive format, CLI compression/decompression, integrity checks.
-6. Compatibility fixtures and benchmarks.
+5. P6NX archive format, CLI compression/decompression, integrity checks.
+6. Compatibility fixtures, fuzzing and benchmarks.
 7. Windows packaging; later Android NDK integration.
