@@ -1,4 +1,5 @@
 #include "paq6next/arithmetic_coder.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <sstream>
@@ -14,7 +15,7 @@ int main() {
         probabilities[i]=static_cast<std::uint8_t>(1u+(i*29u)%255u);
 
     paq6next::ArithmeticEncoder memory_encoder;
-    std::ostringstream stream_output(std::ios::binary);
+    std::ostringstream stream_output(std::ios::out|std::ios::binary);
     paq6next::ArithmeticEncoder stream_encoder(stream_output);
     for (std::size_t i=0;i<bits.size();++i) {
         const auto p=static_cast<std::uint16_t>(probabilities[i]*256u);
@@ -30,7 +31,7 @@ int main() {
         std::cerr<<"Stream encoder differs from in-memory encoder.\n"; return 1;
     }
 
-    std::istringstream stream_input(stream_payload,std::ios::binary);
+    std::istringstream stream_input(stream_payload,std::ios::in|std::ios::binary);
     paq6next::ArithmeticDecoder decoder(stream_input,stream_payload.size());
     for (std::size_t i=0;i<bits.size();++i) {
         const auto p=static_cast<std::uint16_t>(probabilities[i]*256u);
@@ -43,7 +44,7 @@ int main() {
     }
 
     std::string truncated=stream_payload.substr(0,stream_payload.size()/2u);
-    std::istringstream short_input(truncated,std::ios::binary);
+    std::istringstream short_input(truncated,std::ios::in|std::ios::binary);
     paq6next::ArithmeticDecoder short_decoder(short_input,stream_payload.size());
     for (std::size_t i=0;i<bits.size();++i)
         (void)short_decoder.decode_bit(static_cast<std::uint16_t>(probabilities[i]*256u));
