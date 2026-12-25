@@ -16,7 +16,7 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 - Fixed-point logistic gradient mixing and context-conditioned secondary symbol estimation (SSE).
 - P6NX v7 writer with original size, payload size, version/flags and CRC-32 integrity check.
 - Decoder compatibility paths for P6NX v1 through v6.
-- CLI commands for file compression and extraction.
+- Bounded-memory streaming compression and extraction in the CLI and C++ archive API.
 - Automated round-trip, legacy compatibility, malformed-input and deterministic mutation tests on Windows and Ubuntu.
 - A deterministic synthetic benchmark executable reporting archive size and encode/decode time.
 
@@ -32,7 +32,7 @@ Build with CMake, then:
 .\build\Release\paq6next.exe --version
 ```
 
-The decompressor enforces a default 1 GiB output limit. The current model is experimental and may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; these results are not a substitute for testing your own files or a direct ZIP/7z comparison.
+The decompressor enforces a default 1 GiB output limit. Pass a larger `max-output-bytes` value as the fifth CLI argument when extracting a trusted large archive. The current model is experimental and may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; these results are not a substitute for testing your own files or a direct ZIP/7z comparison.
 
 ## Performance and memory notes
 
@@ -71,7 +71,7 @@ The container is not compatible with KGB or PAQ6 archives. CRC-32 detects accide
 - Gradient-trained context mixing and secondary symbol estimation.
 - A stable library boundary so Android/iOS front ends can reuse the same core.
 - Reproducible tests and benchmarks before performance claims.
-- Future streaming I/O to avoid loading entire files into memory.
+- Optional tuning of streaming buffer sizes and performance profiling on large real-world files.
 
 ## Build
 
