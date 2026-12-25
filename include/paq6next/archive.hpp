@@ -3,15 +3,19 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <istream>
+#include <iostream>
 
 namespace paq6next {
 
-// P6NX v1 container: fixed 28-byte little-endian header, arithmetic-coded
-// payload, original size and CRC-32 of the uncompressed bytes.
 class Archive final {
 public:
     [[nodiscard]] static std::vector<std::uint8_t>
     compress(std::span<const std::uint8_t> input);
+
+    // Streaming v7 compression. The output stream must support seekp so the
+    // fixed P6NX header can be finalized after the payload and CRC are known.
+    static void compress(std::istream& input, std::iostream& output);
 
     // Refuses archives that expand beyond max_output_size (default 1 GiB).
     [[nodiscard]] static std::vector<std::uint8_t>
