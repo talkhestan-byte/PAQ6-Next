@@ -22,6 +22,7 @@ public:
     }
 
     void update(bool bit) noexcept {
+        models_[context_key() * 8u + bits_in_byte_].update(bit);
         current_byte_ = static_cast<std::uint8_t>((current_byte_ << 1u) | (bit ? 1u : 0u));
         if (++bits_in_byte_ != 8u) return;
 
