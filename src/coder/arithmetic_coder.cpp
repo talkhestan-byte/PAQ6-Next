@@ -1,5 +1,6 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include <stdexcept>
+#include <utility>
 namespace paq6next {
 namespace {
 constexpr std::uint32_t Half=0x80000000u, Quarter=0x40000000u, ThreeQuarters=0xC0000000u;
@@ -32,7 +33,7 @@ std::vector<std::uint8_t> ArithmeticEncoder::finish() {
     if (finished_) throw std::logic_error("finish called more than once");
     ++pending_; emit_with_pending(low_<Quarter?false:true);
     if (bits_in_byte_!=0u) { current_byte_=static_cast<std::uint8_t>(current_byte_<<(8u-bits_in_byte_)); bytes_.push_back(current_byte_); }
-    finished_=true; return bytes_;
+    finished_=true; return std::move(bytes_);
 }
 ArithmeticDecoder::ArithmeticDecoder(std::span<const std::uint8_t> input) noexcept : input_(input) {
     for (unsigned i=0;i<32u;++i) code_=(code_<<1u)|(read_bit()?1u:0u);
