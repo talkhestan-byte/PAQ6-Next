@@ -6,9 +6,17 @@ namespace {
 constexpr std::uint32_t Half=0x80000000u, Quarter=0x40000000u, ThreeQuarters=0xC0000000u;
 constexpr std::uint64_t Scale=65536u;
 }
+void ArithmeticEncoder::emit_byte(std::uint8_t byte) {
+    if (output_) {
+        output_->put(static_cast<char>(byte));
+        if (!*output_) throw std::runtime_error("Failed while writing arithmetic-coded stream");
+    } else {
+        bytes_.push_back(byte);
+    }
+}
 void ArithmeticEncoder::emit(bool bit) {
     current_byte_=static_cast<std::uint8_t>((current_byte_<<1u)|(bit?1u:0u));
-    if (++bits_in_byte_==8u) { bytes_.push_back(current_byte_); current_byte_=0; bits_in_byte_=0; }
+    if (++bits_in_byte_==8u) { emit_byte(current_byte_); current_byte_=0; bits_in_byte_=0; }
 }
 void ArithmeticEncoder::emit_with_pending(bool bit) {
     emit(bit);
@@ -32,13 +40,36 @@ void ArithmeticEncoder::encode_bit(bool bit, std::uint16_t p_zero) {
 std::vector<std::uint8_t> ArithmeticEncoder::finish() {
     if (finished_) throw std::logic_error("finish called more than once");
     ++pending_; emit_with_pending(low_<Quarter?false:true);
-    if (bits_in_byte_!=0u) { current_byte_=static_cast<std::uint8_t>(current_byte_<<(8u-bits_in_byte_)); bytes_.push_back(current_byte_); }
-    finished_=true; return std::move(bytes_);
+    if (bits_in_byte_!=0u) {
+        current_byte_=static_cast<std::uint8_t>(current_byte_<<(8u-bits_in_byte_));
+        emit_byte(current_byte_);
+    }
+    finished_=true;
+    if (output_) output_->flush();
+    if (output_ && !*output_) throw std::runtime_error("Failed while flushing arithmetic-coded stream");
+    return std::move(bytes_);
 }
 ArithmeticDecoder::ArithmeticDecoder(std::span<const std::uint8_t> input) noexcept : input_(input) {
     for (unsigned i=0;i<32u;++i) code_=(code_<<1u)|(read_bit()?1u:0u);
 }
+ArithmeticDecoder::ArithmeticDecoder(std::istream& input, std::uint64_t payload_size) noexcept
+    : stream_(&input), stream_bytes_remaining_(payload_size) {
+    for (unsigned i=0;i<32u;++i) code_=(code_<<1u)|(read_bit()?1u:0u);
+}
 bool ArithmeticDecoder::read_bit() noexcept {
+    if (stream_) {
+        if (stream_bits_remaining_==0u) {
+            if (stream_bytes_remaining_==0u) return false; // arithmetic coder's terminal zero padding
+            char value=0;
+            if (!stream_->get(value)) { input_valid_=false; stream_bytes_remaining_=0; return false; }
+            --stream_bytes_remaining_;
+            stream_byte_=static_cast<std::uint8_t>(static_cast<unsigned char>(value));
+            stream_bits_remaining_=8u;
+        }
+        const bool bit=((stream_byte_>>(stream_bits_remaining_-1u))&1u)!=0u;
+        --stream_bits_remaining_;
+        return bit;
+    }
     if (bit_position_>=input_.size()*8u) { ++bit_position_; return false; }
     const auto bi=bit_position_/8u;
     const auto shift=7u-static_cast<unsigned>(bit_position_%8u);
