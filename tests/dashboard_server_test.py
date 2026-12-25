@@ -13,6 +13,10 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(module.safe_name("../../secret.txt", "fallback"), "secret.txt")
     def test_safe_filename_fallback(self):
         self.assertEqual(module.safe_name("...", "fallback.bin"), "fallback.bin")
+    def test_progress_event_parser(self):
+        self.assertEqual(module.parse_progress_line("P6PROGRESS 65536 131072"), (65536, 131072))
+        self.assertIsNone(module.parse_progress_line("P6PROGRESS invalid 100"))
+        self.assertIsNone(module.parse_progress_line("P6PROGRESS 101 100"))
     def test_dashboard_exists(self):
         self.assertTrue((ROOT / "web" / "dashboard.html").is_file())
     def test_dashboard_batch_controls_exist(self):
@@ -20,6 +24,9 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("webkitdirectory", html)
         self.assertIn("multiple", html)
         self.assertIn("processBatch", html)
+        self.assertIn("/api/jobs/", html)
+        self.assertIn("cancelActive", html)
+        self.assertIn("processed_bytes", html)
         self.assertIn("توقف صف", html)
     @unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
     def test_dashboard_javascript_syntax(self):
