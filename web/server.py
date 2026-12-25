@@ -53,14 +53,18 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
     started = time.perf_counter()
     command = [str(exe), "c", str(source), str(output)] if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
     with JOB_LOCK:
-        JOBS[job_id]["status"] = "running"
+        if not JOBS[job_id]["cancel_requested"]:
+            JOBS[job_id]["status"] = "running"
     try:
         process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace", bufsize=1)
         with JOB_LOCK:
             JOBS[job_id]["process"] = process
             if JOBS[job_id]["cancel_requested"]:
-                process.terminate()
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
         messages = []
         assert process.stderr is not None
         for line in process.stderr:
@@ -239,7 +243,10 @@ class Handler(BaseHTTPRequestHandler):
                     job["cancel_requested"] = True
                     process = job.get("process")
                     if process is not None and process.poll() is None:
-                        process.terminate()
+                        try:
+                            process.terminate()
+                        except OSError:
+                            pass
                     job["status"] = "cancelling"
                 return self.send_json(200, {"ok": True, "status": "cancelling"})
             if parsed.path == "/api/archives/delete":
