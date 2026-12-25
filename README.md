@@ -34,6 +34,15 @@ Build with CMake, then:
 
 The decompressor enforces a default 1 GiB output limit. The current model is experimental and may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; these results are not a substitute for testing your own files or a direct ZIP/7z comparison.
 
+## Performance and memory notes
+
+- Large adaptive context tables use a two-byte probability cell instead of the four-byte general-purpose model object. The compact cell is tested against the original shift-5 model over one million deterministic updates.
+- The second-order and fourth-order tables each use 1 MiB rather than approximately 2 MiB; the word-context table uses 64 KiB rather than approximately 128 KiB; the first-order table uses 4 KiB rather than approximately 8 KiB. Together these changes save about 2.06 MiB per active archive model set on platforms where the original model object occupies four bytes.
+- Fourth-order and word-context hashes are cached and recomputed only when a complete input byte changes the context, avoiding repeated hash work for each bit.
+- CRC-32 now uses a 256-entry lookup table instead of eight polynomial steps per byte.
+- Arithmetic payload storage reserves an initial capacity based on input size, and the finished payload is moved rather than copied.
+- These are implementation-level optimizations. Throughput gains must be measured on target hardware; the CLI still reads each input file and output into memory and streaming I/O remains future work.
+
 ## Benchmark
 
 Build target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.
