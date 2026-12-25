@@ -58,5 +58,14 @@ int main() {
         std::cerr << "High-byte profile was not classified correctly.\n";
         return 1;
     }
+    paq6next::DataTypeModel entropy_model;
+    for (unsigned pass = 0; pass < 20u; ++pass)
+        for (unsigned value = 0; value < 256u; ++value)
+            for (int bit = 7; bit >= 0; --bit)
+                entropy_model.update(((value >> bit) & 1u) != 0u);
+    if (entropy_model.regime() != 5u) {
+        std::cerr << "High-entropy profile was not classified as likely precompressed.\\n";
+        return 1;
+    }
     return 0;
 }
