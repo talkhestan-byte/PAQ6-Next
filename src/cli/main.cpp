@@ -15,7 +15,7 @@ void print_usage() {
               << "Usage:\n"
               << "  paq6next --version\n"
               << "  paq6next c <input-file> <archive.p6nx>\n"
-              << "  paq6next d <archive.p6nx> <output-file>\n";
+              << "  paq6next d <archive.p6nx> <output-file> [max-output-bytes]\n";
 }
 
 void publish_temporary_file(const std::filesystem::path& temporary,
@@ -36,8 +36,11 @@ int main(int argc, char** argv) {
         std::cout << "PAQ6-Next " << paq6next::version() << '\n';
         return 0;
     }
-    if (argc == 4 && (std::string_view{argv[1]} == "c" ||
-                      std::string_view{argv[1]} == "d")) {
+    const bool compress_command =
+        argc == 4 && std::string_view{argv[1]} == "c";
+    const bool decompress_command =
+        (argc == 4 || argc == 5) && std::string_view{argv[1]} == "d";
+    if (compress_command || decompress_command) {
         std::filesystem::path input_path{argv[2]};
         std::filesystem::path output_path{argv[3]};
         auto temporary_path = output_path;
@@ -52,7 +55,7 @@ int main(int argc, char** argv) {
 
             std::error_code ignored;
             std::filesystem::remove(temporary_path, ignored);
-            if (std::string_view{argv[1]} == "c") {
+            if (compress_command) {
                 std::ifstream input(input_path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open input file");
                 const auto original_size = std::filesystem::file_size(input_path);
@@ -70,7 +73,16 @@ int main(int argc, char** argv) {
                 if (!archive) throw std::runtime_error("Cannot open archive file");
                 std::ofstream output(temporary_path, std::ios::binary | std::ios::trunc);
                 if (!output) throw std::runtime_error("Cannot create temporary output file");
-                std::uint64_t max_output_size = 1ull << 30u;\n                if (argc == 5) {\n                    const std::string_view limit_text{argv[4]};\n                    const auto parsed = std::from_chars(limit_text.data(),\n                        limit_text.data() + limit_text.size(), max_output_size);\n                    if (parsed.ec != std::errc{} || parsed.ptr != limit_text.data() + limit_text.size())\n                        throw std::runtime_error("Invalid maximum output size");\n                }\n                paq6next::Archive::decompress(archive, output, max_output_size);
+                std::uint64_t max_output_size = 1ull << 30u;
+                if (argc == 5) {
+                    const std::string_view limit_text{argv[4]};
+                    const auto parsed = std::from_chars(limit_text.data(),
+                        limit_text.data() + limit_text.size(), max_output_size);
+                    if (parsed.ec != std::errc{} ||
+                        parsed.ptr != limit_text.data() + limit_text.size())
+                        throw std::runtime_error("Invalid maximum output size");
+                }
+                paq6next::Archive::decompress(archive, output, max_output_size);
                 output.close();
                 if (!output) throw std::runtime_error("Failed to close extracted output file");
                 publish_temporary_file(temporary_path, output_path);
