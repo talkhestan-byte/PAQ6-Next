@@ -60,7 +60,8 @@ template<class Model> Result<Model> measure(const Bytes& data){
  auto t2=std::chrono::steady_clock::now();return{packed.size(),std::chrono::duration<double,std::milli>(t1-t0).count(),std::chrono::duration<double,std::milli>(t2-t1).count(),restored==data};
 }
 void report(const std::string& name,const Bytes& data){
- const auto base=measure<V12Ensemble>(data);\n  const auto hier=measure<paq6next::HierarchicalContextExpertModel>(data);
+ const auto base=measure<V12Ensemble>(data);
+  const auto hier=measure<paq6next::HierarchicalContextExpertModel>(data);
  if(!base.roundtrip||!hier.roundtrip)throw std::runtime_error("round-trip failure: "+name);
  const auto gain=100.0*(static_cast<double>(base.packed)-static_cast<double>(hier.packed))/static_cast<double>(base.packed);
  std::cout<<std::left<<std::setw(18)<<name<<std::right<<std::setw(10)<<data.size()<<std::setw(12)<<base.packed<<std::setw(12)<<hier.packed<<std::setw(10)<<std::fixed<<std::setprecision(2)<<gain<<"%"<<std::setw(12)<<std::setprecision(1)<<base.encode_ms<<std::setw(12)<<hier.encode_ms<<std::setw(12)<<base.decode_ms<<std::setw(12)<<hier.decode_ms<<"\n";
