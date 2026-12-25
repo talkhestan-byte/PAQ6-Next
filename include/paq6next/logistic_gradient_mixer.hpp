@@ -23,7 +23,10 @@ public:
   return squash(logit);
  }
  void update(const std::array<std::uint16_t,PredictorCount>& probabilities,bool bit) noexcept {
-  const auto predicted=mix(probabilities);
+  update(probabilities,bit,mix(probabilities));
+ }
+ void update(const std::array<std::uint16_t,PredictorCount>& probabilities,bool bit,
+             std::uint16_t predicted) noexcept {
   const std::int32_t predicted_q15=static_cast<std::int32_t>(predicted>>1u);
   const std::int32_t target_q15=bit?0:32767;
   const std::int32_t error=target_q15-predicted_q15;
