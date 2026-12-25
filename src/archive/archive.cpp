@@ -139,6 +139,207 @@ std::vector<std::uint8_t> make_header(std::uint64_t original_size,
     append_u32(header, checksum);
     return header;
 }
+template <typename Emit>
+void decode_payload(std::uint16_t archive_version, std::uint64_t original_size,
+                    ArithmeticDecoder& decoder, Emit&& emit) {
+    if (archive_version == LegacyFormatVersion) {
+        // Preserve the original P6NX v1 predictor so existing archives remain readable.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        AdaptiveProbabilityMixer mixer{128u, 1u};
+        RunLengthModel run_model;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const auto global_p = global_model.probability_zero();
+                const auto byte_context_p = context_model.probability_zero();
+                const auto run_p = run_model.probability_zero();
+                const auto context_p = static_cast<std::uint16_t>(
+                    (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
+                const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
+                mixer.update(global_p, context_p, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else if (archive_version <= PreviousFormatVersion) {
+        // Preserve the exact v2/v3 context-mixing decoder for existing archives.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        AdaptiveProbabilityMixer order_mixer{128u, 1u};
+        AdaptiveProbabilityMixer mixer{128u, 1u};
+        RunLengthModel run_model;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const auto global_p = global_model.probability_zero();
+                const auto byte_context_p = context_model.probability_zero();
+                const auto second_order_p = second_order_model.probability_zero();
+                const auto order_p = order_mixer.mix(byte_context_p, second_order_p);
+                const auto run_p = run_model.probability_zero();
+                const auto context_p = static_cast<std::uint16_t>(
+                    (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
+                const auto mixed_p = mixer.mix(global_p, context_p);
+                const auto final_p = archive_version == SseFormatVersion
+                    ? sse.estimate(mixed_p, bit_index) : mixed_p;
+                const bool bit = decoder.decode_bit(final_p);
+                if (archive_version == SseFormatVersion) sse.update(mixed_p, bit_index, bit);
+                mixer.update(global_p, context_p, bit);
+                order_mixer.update(byte_context_p, second_order_p, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else if (archive_version == 4u) {
+        // P6NX v4: logistic gradient mixing followed by adaptive SSE.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LogisticGradientMixer<4> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 4> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero()
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit, mixed_p);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else if (archive_version == 5u) {
+        // P6NX v5 adds a hashed long-range match predictor to the v4 ensemble.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LongRangeMatchModel match_model;
+        LogisticGradientMixer<5> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 5> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero(),
+                    match_model.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit, mixed_p);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                match_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else if (archive_version == 6u) {
+        // P6NX v6 adds a hashed fourth-order byte-context predictor to v5.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LongRangeMatchModel match_model;
+        FourthOrderByteContextModel fourth_order_model;
+        LogisticGradientMixer<6> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 6> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero(),
+                    match_model.probability_zero(bit_index),
+                    fourth_order_model.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit, mixed_p);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                match_model.update(bit);
+                fourth_order_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else {
+        // P6NX v7 adds deterministic word/token context prediction to v6.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LongRangeMatchModel match_model;
+        FourthOrderByteContextModel fourth_order_model;
+        WordContextModel word_model;
+        LogisticGradientMixer<7> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 7> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero(),
+                    match_model.probability_zero(bit_index),
+                    fourth_order_model.probability_zero(bit_index),
+                    word_model.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit, mixed_p);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                match_model.update(bit);
+                fourth_order_model.update(bit);
+                word_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    }
+
+}
 } // namespace
 
 std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input) {
@@ -211,6 +412,65 @@ void Archive::compress(std::istream& input, std::iostream& output) {
     output.seekp(payload_end);
     output.flush();
     if (!output) throw std::runtime_error("Failed while finalizing P6NX archive header");
+}
+
+
+void Archive::decompress(std::istream& input, std::ostream& output,
+                         std::uint64_t max_output_size) {
+    std::array<std::uint8_t, HeaderSize> header{};
+    input.read(reinterpret_cast<char*>(header.data()),
+               static_cast<std::streamsize>(header.size()));
+    if (input.gcount() != static_cast<std::streamsize>(header.size()))
+        throw std::runtime_error("Truncated P6NX archive header");
+    for (std::size_t i = 0; i < Magic.size(); ++i)
+        if (header[i] != Magic[i])
+            throw std::runtime_error("Invalid P6NX archive signature");
+    const auto header_span = std::span<const std::uint8_t>(header);
+    const auto archive_version = read_u16(header_span, 4u);
+    if (archive_version != LegacyFormatVersion && archive_version != 2u &&
+        archive_version != PreviousFormatVersion && archive_version != 4u &&
+        archive_version != 5u && archive_version != 6u &&
+        archive_version != FormatVersion)
+        throw std::runtime_error("Unsupported P6NX archive version");
+    if (read_u16(header_span, 6u) != 0u)
+        throw std::runtime_error("Unsupported P6NX archive flags");
+
+    const auto original_size = read_u64(header_span, 8u);
+    const auto payload_size = read_u64(header_span, 16u);
+    const auto expected_crc = read_u32(header_span, 24u);
+    if (original_size > max_output_size)
+        throw std::length_error("P6NX output exceeds the configured size limit");
+
+    ArithmeticDecoder decoder(input, payload_size);
+    Crc32State checksum;
+    std::array<std::uint8_t, 64u * 1024u> output_buffer{};
+    std::size_t buffered = 0u;
+    auto flush_output = [&]() {
+        if (buffered == 0u) return;
+        const auto chunk = std::span<const std::uint8_t>(output_buffer.data(), buffered);
+        checksum.update(chunk);
+        output.write(reinterpret_cast<const char*>(chunk.data()),
+                     static_cast<std::streamsize>(chunk.size()));
+        if (!output) throw std::runtime_error("Failed while writing extracted data");
+        buffered = 0u;
+    };
+    auto emit = [&](std::uint8_t byte) {
+        output_buffer[buffered++] = byte;
+        if (buffered == output_buffer.size()) flush_output();
+    };
+
+    decode_payload(archive_version, original_size, decoder, emit);
+    flush_output();
+    if (!decoder.finish_input())
+        throw std::runtime_error("Truncated P6NX payload");
+    if (input.peek() != std::char_traits<char>::eof())
+        throw std::runtime_error("P6NX archive contains trailing data");
+    if (input.bad())
+        throw std::runtime_error("Failed while reading P6NX payload");
+    if (checksum.finish() != expected_crc)
+        throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
+    output.flush();
+    if (!output) throw std::runtime_error("Failed while flushing extracted data");
 }
 
 std::vector<std::uint8_t> Archive::decompress(
