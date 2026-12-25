@@ -33,11 +33,11 @@ public:
     }
 
 private:
-    [[nodiscard]] AdaptiveBitModel& model() noexcept {
+    [[nodiscard]] CompactAdaptiveBitModel& model() noexcept {
         return models_[(static_cast<std::size_t>(previous_previous_byte_) * 256u +
                         previous_byte_) * 8u + bit_index_];
     }
-    [[nodiscard]] const AdaptiveBitModel& model() const noexcept {
+    [[nodiscard]] const CompactAdaptiveBitModel& model() const noexcept {
         return models_[(static_cast<std::size_t>(previous_previous_byte_) * 256u +
                         previous_byte_) * 8u + bit_index_];
     }
