@@ -56,9 +56,12 @@ public:
             const auto old_loss = NeutralBrier -
                 static_cast<std::int32_t>((static_cast<std::uint64_t>(prior) *
                                            NeutralBrier) / 65535u);
+            // Fast forgetting on surprise provides a lightweight drift response;
+            // successful evidence is accumulated more conservatively.
+            const auto divisor = loss > NeutralBrier ? 4 : 32;
             const auto next_loss = static_cast<std::uint32_t>(
                 old_loss + (static_cast<std::int32_t>(loss) -
-                            static_cast<std::int32_t>(old_loss)) / 32);
+                            static_cast<std::int32_t>(old_loss)) / divisor);
             const auto skill = next_loss >= NeutralBrier
                 ? 0u
                 : static_cast<std::uint32_t>(
