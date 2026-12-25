@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,15 +17,15 @@ public:
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit) const noexcept {
         if (candidate_count_ == 0u || vote_total_ == 0u) return 32768u;
-        const auto difference = static_cast<int>(zero_votes_) - static_cast<int>(one_votes_);
+        const auto index = bit & 7u;
+        const auto difference = static_cast<int>(zero_votes_[index]) -
+                                static_cast<int>(one_votes_[index]);
         const auto magnitude = static_cast<std::uint32_t>(difference < 0 ? -difference : difference);
-        const auto strength = static_cast<std::uint16_t>(
-            (magnitude * 7000u / vote_total_) > 15000u ? 15000u
-                : (magnitude * 7000u / vote_total_));
-        const auto mask = static_cast<std::uint8_t>(1u << (7u - (bit & 7u)));
-        const bool zero = (candidate_votes_zero_mask_ & mask) != 0u;
-        return zero ? static_cast<std::uint16_t>(32768u + strength)
-                    : static_cast<std::uint16_t>(32768u - strength);
+        const auto total = static_cast<std::uint32_t>(zero_votes_[index]) + one_votes_[index];
+        const auto raw_strength = total == 0u ? 0u : magnitude * 7000u / total;
+        const auto strength = static_cast<std::uint16_t>(raw_strength > 15000u ? 15000u : raw_strength);
+        return difference >= 0 ? static_cast<std::uint16_t>(32768u + strength)
+                               : static_cast<std::uint16_t>(32768u - strength);
     }
 
     void update(bool value) noexcept {
@@ -58,10 +59,8 @@ private:
 
     void refresh() noexcept {
         candidate_count_ = 0u;
-        zero_votes_ = 0u;
-        one_votes_ = 0u;
-        vote_total_ = 0u;
-        candidate_votes_zero_mask_ = 0u;
+        zero_votes_.fill(0u);
+        one_votes_.fill(0u);
         if (position_ >= 3u) {
             auto& entry = table_[key()];
             for (std::size_t i = 0; i < entry.count; ++i) {
@@ -71,16 +70,10 @@ private:
                 const auto predicted = history_[source & HistoryMask];
                 const auto weight = static_cast<std::uint32_t>(5u - i);
                 ++candidate_count_;
-                vote_total_ += weight;
                 for (unsigned bit = 0; bit < 8u; ++bit) {
                     const bool is_zero = ((predicted >> (7u - bit)) & 1u) == 0u;
-                    if (is_zero) {
-                        zero_votes_ += weight;
-                        candidate_votes_zero_mask_ |= static_cast<std::uint8_t>(1u << (7u - bit));
-                    } else {
-                        one_votes_ += weight;
-                        candidate_votes_zero_mask_ &= static_cast<std::uint8_t>(~(1u << (7u - bit)));
-                    }
+                    if (is_zero) zero_votes_[bit] += static_cast<std::uint16_t>(weight);
+                    else one_votes_[bit] += static_cast<std::uint16_t>(weight);
                 }
             }
             for (std::size_t i = std::min<std::size_t>(entry.count, 3u); i > 0u; --i)
@@ -97,10 +90,8 @@ private:
     std::uint64_t position_{0u};
     std::uint8_t current_{0u};
     std::uint8_t candidate_count_{0u};
-    std::uint32_t zero_votes_{0u};
-    std::uint32_t one_votes_{0u};
-    std::uint32_t vote_total_{0u};
-    std::uint8_t candidate_votes_zero_mask_{0u};
+    std::array<std::uint16_t, 8u> zero_votes_{};
+    std::array<std::uint16_t, 8u> one_votes_{};
     unsigned bits_{0u};
 };
 
