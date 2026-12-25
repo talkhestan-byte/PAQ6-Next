@@ -78,7 +78,9 @@ int main(int argc, char** argv) {
                 std::fstream archive(temporary_path, std::ios::binary | std::ios::in |
                                                        std::ios::out | std::ios::trunc);
                 if (!archive) throw std::runtime_error("Cannot create temporary archive");
-                paq6next::Archive::compress(input, archive);
+                paq6next::Archive::compress(input, archive, [&](std::uint64_t done, std::uint64_t total) {
+                    std::cerr << "P6PROGRESS " << done << ' ' << total << '\\n' << std::flush;
+                });
                 archive.close();
                 if (!archive) throw std::runtime_error("Failed to close temporary archive");
                 publish_temporary_file(temporary_path, output_path);
@@ -98,7 +100,10 @@ int main(int argc, char** argv) {
                         parsed.ptr != limit_text.data() + limit_text.size())
                         throw std::runtime_error("Invalid maximum output size");
                 }
-                paq6next::Archive::decompress(archive, output, max_output_size);
+                paq6next::Archive::decompress(archive, output, max_output_size,
+                    [&](std::uint64_t done, std::uint64_t total) {
+                        std::cerr << "P6PROGRESS " << done << ' ' << total << '\\n' << std::flush;
+                    });
                 output.close();
                 if (!output) throw std::runtime_error("Failed to close extracted output file");
                 publish_temporary_file(temporary_path, output_path);
