@@ -20,7 +20,9 @@ int main() {
         }
     }
 
-    // After 0xAA, the learned delta predicts 0x55 (first bit is zero).
+    // Leave 0xAA as the previous byte; the learned delta predicts 0x55.
+    for (int bit = 7; bit >= 0; --bit)
+        model.update(((std::uint8_t{0xAAu} >> bit) & 1u) != 0u);
     if (model.probability_zero(0u) <= 32768u) {
         std::cerr << "Byte-delta model failed to learn a recurring transition.\n";
         return 1;
