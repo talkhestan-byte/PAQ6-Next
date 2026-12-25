@@ -1,6 +1,8 @@
 #include "paq6next/archive.hpp"
 #include "paq6next/version.hpp"
 
+#include <charconv>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -68,7 +70,7 @@ int main(int argc, char** argv) {
                 if (!archive) throw std::runtime_error("Cannot open archive file");
                 std::ofstream output(temporary_path, std::ios::binary | std::ios::trunc);
                 if (!output) throw std::runtime_error("Cannot create temporary output file");
-                paq6next::Archive::decompress(archive, output);
+                std::uint64_t max_output_size = 1ull << 30u;\n                if (argc == 5) {\n                    const std::string_view limit_text{argv[4]};\n                    const auto parsed = std::from_chars(limit_text.data(),\n                        limit_text.data() + limit_text.size(), max_output_size);\n                    if (parsed.ec != std::errc{} || parsed.ptr != limit_text.data() + limit_text.size())\n                        throw std::runtime_error("Invalid maximum output size");\n                }\n                paq6next::Archive::decompress(archive, output, max_output_size);
                 output.close();
                 if (!output) throw std::runtime_error("Failed to close extracted output file");
                 publish_temporary_file(temporary_path, output_path);
