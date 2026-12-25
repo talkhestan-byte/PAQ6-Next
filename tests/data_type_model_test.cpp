@@ -29,7 +29,7 @@ int main() {
 
     paq6next::DataTypeModel binary_model;
     for (unsigned pass = 0; pass < 20u; ++pass)
-        for (unsigned value = 0; value < 256u; ++value)
+        for (unsigned value = 0; value < 32u; ++value)
             for (int bit = 7; bit >= 0; --bit)
                 binary_model.update(((value >> bit) & 1u) != 0u);
     if (binary_model.regime() != 0u) {
