@@ -105,3 +105,6 @@ endif()
 
 add_executable(paq6next_benchmark benchmarks/benchmark.cpp)
 target_link_libraries(paq6next_benchmark PRIVATE paq6next_core)
+
+add_executable(paq6next_context_ab_benchmark benchmarks/context_ab_benchmark.cpp)
+target_link_libraries(paq6next_context_ab_benchmark PRIVATE paq6next_core)
