@@ -309,7 +309,7 @@ int main() {
     const auto legacy_v4 = make_legacy_v4_archive(repeated);
     if (paq6next::Archive::decompress(legacy_v4) != repeated ||
         !stream_decode_matches(legacy_v4,repeated)) {
-        std::cerr << "Legacy P6NX v4 archive was not decoded correctly.\\n";
+        std::cerr << "Legacy P6NX v4 archive was not decoded correctly.\n";
         return 1;
     }
 
