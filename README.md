@@ -48,9 +48,26 @@ The decompressor enforces a default 1 GiB output limit. Pass a larger `max-outpu
 - Streaming extraction reads only the declared payload length, detects truncated payloads, rejects trailing data, verifies CRC-32, and writes through a bounded output buffer. The CLI writes to a temporary file and publishes it only after successful verification.
 - The in-memory span-based APIs remain available. The streaming CLI does not keep the complete source, archive payload or restored output in RAM; memory use is bounded by the fixed model tables and I/O buffers rather than file size.
 
-## Benchmark
+## Benchmark suite
 
-Build target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.
+The repository includes two benchmark levels:
+
+- `paq6next_benchmark`: a quick C++ synthetic smoke benchmark.
+- `benchmarks/benchmark_suite.py`: a reproducible file-based evaluation suite that runs the actual streaming CLI on 10 deterministic data classes (text, CSV, JSON, XML/HTML, source code, logs, numeric records, raw pixel-like data, opaque binary and random bytes). It compares P6NX with Python ZIP/Deflate level 9 and GZIP level 9, and automatically includes 7-Zip level 9 when `7z` or `7zz` is installed.
+
+After building, run from the repository root:
+
+```powershell
+# Windows
+python benchmarks/benchmark_suite.py --exe .\build\Release\paq6next.exe --size-mib 1 --output-dir benchmark-results
+
+# Linux
+python3 benchmarks/benchmark_suite.py --exe ./build/paq6next --size-mib 1 --output-dir benchmark-results
+```
+
+The default corpus uses 1 MiB per dataset; change `--size-mib` to increase or reduce it. The suite verifies byte-for-byte extraction for every method and writes `results.csv` (per-dataset sizes, savings, encode/decode times and throughput), `summary.json`, and `report.md`. It reports both the unweighted average across dataset classes and the size-weighted savings across all input bytes. A negative savings percentage means the output expanded.
+
+ZIP and GZIP comparisons use the documented settings above; optional 7-Zip uses `-mx=9`. If 7-Zip is unavailable it is clearly marked as skipped. The generated corpus is synthetic and deterministic, not a representative distribution of real user files. Do not describe its averages as a universal compression ratio; for a defensible real-world estimate, run the suite against a disclosed, representative corpus of actual files and report its composition.
 
 ## P6NX container (v8 writer, v1-v7 reader)
 
