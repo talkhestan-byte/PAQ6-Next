@@ -34,6 +34,17 @@ def log_operation(operation, input_name, output_name, status, input_size, output
     db=connect_db()
     db.execute("INSERT INTO history VALUES (?,?,?,?,?,?,?,?,?,?)", (uuid.uuid4().hex,operation,input_name,output_name,status,input_size,output_size,duration_ms,time.strftime('%Y-%m-%d %H:%M:%S'),details[:2000]))
     db.commit(); db.close()
+def parse_progress_line(line):
+    parts = line.strip().split()
+    if len(parts) != 3 or parts[0] != "P6PROGRESS":
+        return None
+    try:
+        done, total = int(parts[1]), int(parts[2])
+    except ValueError:
+        return None
+    if done < 0 or total < 0 or (total and done > total):
+        return None
+    return done, total
 def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
@@ -54,18 +65,15 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
         assert process.stderr is not None
         for line in process.stderr:
             line = line.strip()
-            if line.startswith("P6PROGRESS "):
-                parts = line.split()
-                if len(parts) == 3:
-                    try:
-                        done, total = int(parts[1]), int(parts[2])
-                        with JOB_LOCK:
-                            job = JOBS[job_id]
-                            job["processed_bytes"] = done
-                            job["total_bytes"] = total
-                            job["progress"] = min(100.0, done * 100.0 / total) if total else 0.0
-                    except ValueError:
-                        messages.append(line)
+            parsed_progress = parse_progress_line(line)
+            if parsed_progress is not None:
+                done, total = parsed_progress
+                with JOB_LOCK:
+                    job = JOBS[job_id]
+                    job["processed_bytes"] = done
+                    if total:
+                        job["total_bytes"] = total
+                    job["progress"] = min(100.0, done * 100.0 / total) if total else 0.0
             elif line:
                 messages.append(line)
         return_code = process.wait()
