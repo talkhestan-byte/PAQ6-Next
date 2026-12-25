@@ -54,5 +54,14 @@ int main() {
     }
     if (scoring.reliability()[3][4][1] <= scoring.reliability()[3][4][0]) return 6;
     if (scoring.reliability()[3][4][2] >= scoring.reliability()[3][4][1]) return 7;
+
+    Router drift;
+    Router::Predictions confident{1000u, 32000u, 64000u};
+    for (unsigned i = 0; i < 2048u; ++i)
+        drift.update(confident, true, 5u, 5u);
+    const auto before_shift = drift.reliability()[5][5][0];
+    for (unsigned i = 0; i < 48u; ++i)
+        drift.update(confident, false, 5u, 5u);
+    if (drift.reliability()[5][5][0] >= before_shift / 2u) return 8;
     return 0;
 }
