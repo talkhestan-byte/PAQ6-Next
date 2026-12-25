@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local web dashboard bridge for the PAQ6-Next streaming CLI."""
 from __future__ import annotations
-import argparse, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
+import argparse, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
@@ -12,6 +12,8 @@ DATA = ROOT / "web-data"
 ARCHIVES = DATA / "archives"
 DB = DATA / "dashboard.sqlite3"
 MAX_UPLOAD = int(os.environ.get("PAQ6NEXT_MAX_UPLOAD", str(8 * 1024**3)))
+JOBS = {}
+JOB_LOCK = threading.RLock()
 def find_exe():
     candidates = ([ROOT / "build" / "Release" / "paq6next.exe", ROOT / "build" / "paq6next.exe",
                    ROOT / "build" / "paq6next"] if os.name == "nt" else
@@ -36,6 +38,76 @@ def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
     return (name or fallback)[:180]
+def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size):
+    started = time.perf_counter()
+    command = [str(exe), "c", str(source), str(output)] if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
+    with JOB_LOCK:
+        JOBS[job_id]["status"] = "running"
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                   text=True, encoding="utf-8", errors="replace", bufsize=1)
+        with JOB_LOCK:
+            JOBS[job_id]["process"] = process
+        messages = []
+        assert process.stderr is not None
+        for line in process.stderr:
+            line = line.strip()
+            if line.startswith("P6PROGRESS "):
+                parts = line.split()
+                if len(parts) == 3:
+                    try:
+                        done, total = int(parts[1]), int(parts[2])
+                        with JOB_LOCK:
+                            job = JOBS[job_id]
+                            job["processed_bytes"] = done
+                            job["total_bytes"] = total
+                            job["progress"] = min(100.0, done * 100.0 / total) if total else 0.0
+                    except ValueError:
+                        messages.append(line)
+            elif line:
+                messages.append(line)
+        return_code = process.wait()
+        elapsed = int((time.perf_counter() - started) * 1000)
+        with JOB_LOCK:
+            job = JOBS[job_id]
+            cancelled = job["cancel_requested"]
+        if cancelled:
+            output.unlink(missing_ok=True)
+            log_operation(operation, source_name, output_name, "cancelled", source.stat().st_size, 0, elapsed, "Cancelled by user")
+            with JOB_LOCK:
+                job.update(status="cancelled", error="عملیات به درخواست کاربر لغو شد.", progress=0.0)
+        elif return_code != 0:
+            output.unlink(missing_ok=True)
+            message = "\\n".join(messages)[-3000:] or f"فرایند با کد {return_code} متوقف شد."
+            log_operation(operation, source_name, output_name, "failed", source.stat().st_size, 0, elapsed, message)
+            with JOB_LOCK:
+                job.update(status="failed", error=message)
+        else:
+            input_size = source.stat().st_size
+            output_size = output.stat().st_size
+            if operation == "compress":
+                db = connect_db()
+                db.execute("INSERT INTO archives VALUES (?,?,?,?,?)", (archive_id, output_name, output.name, output_size, time.strftime("%Y-%m-%d %H:%M:%S")))
+                db.commit()
+                db.close()
+            log_operation(operation, source_name, output_name, "success", input_size, output_size, elapsed)
+            source.unlink(missing_ok=True)
+            with JOB_LOCK:
+                job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size)
+    except Exception as exc:
+        output.unlink(missing_ok=True)
+        with JOB_LOCK:
+            JOBS[job_id].update(status="failed", error=str(exc))
+        try:
+            log_operation(operation, source_name, output_name, "failed", source.stat().st_size if source.exists() else 0, 0,
+                          int((time.perf_counter() - started) * 1000), str(exc))
+        except Exception:
+            pass
+    finally:
+        with JOB_LOCK:
+            JOBS[job_id]["process"] = None
+            JOBS[job_id]["finished_at"] = time.time()
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PAQ6NextDashboard/1.0"
     def log_message(self, fmt, *args): print("[dashboard] " + (fmt % args))
@@ -62,6 +134,27 @@ class Handler(BaseHTTPRequestHandler):
             target=ARCHIVES/row["disk_name"]
             if not target.is_file(): return self.send_json(404,{"error":"فایل آرشیو روی دیسک پیدا نشد."})
             return self.send_file(target,row["name"])
+        if path.startswith("/api/jobs/"):
+            parts = path.strip("/").split("/")
+            if len(parts) not in (3, 4):
+                return self.send_json(404, {"error": "شناسه عملیات نامعتبر است."})
+            job_id = parts[2]
+            with JOB_LOCK:
+                job = JOBS.get(job_id)
+                if not job:
+                    return self.send_json(404, {"error": "عملیات پیدا نشد."})
+                if len(parts) == 4 and parts[3] == "download":
+                    if job["status"] != "completed" or job["operation"] != "extract":
+                        return self.send_json(409, {"error": "خروجی هنوز آماده نیست."})
+                    target = job["output"]
+                    filename = job["output_name"]
+                elif len(parts) == 3:
+                    return self.send_json(200, {k: job[k] for k in ("id", "operation", "status", "progress", "processed_bytes", "total_bytes", "output_name", "output_size", "error")})
+                else:
+                    return self.send_json(404, {"error": "مسیر عملیات پیدا نشد."})
+            if not target.is_file():
+                return self.send_json(404, {"error": "فایل خروجی پیدا نشد."})
+            return self.send_file(target, filename)
         if path == "/api/status":
             exe=find_exe()
             if not exe: return self.send_json(503,{"error":"فایل اجرایی پیدا نشد. ابتدا پروژه را با CMake بسازید."})
@@ -91,34 +184,51 @@ class Handler(BaseHTTPRequestHandler):
         parsed=urlparse(self.path); params=parse_qs(parsed.query)
         exe=find_exe()
         try:
-            if parsed.path in ("/api/compress","/api/extract"):
-                if not exe: raise RuntimeError("فایل اجرایی PAQ6-Next پیدا نشد.")
-                raw=params.get("filename",["input.bin"])[0]
-                source_name=safe_name(raw,"input.bin")
-                with tempfile.TemporaryDirectory(prefix="paq6next-") as td:
-                    folder=Path(td); source=folder/source_name
-                    self.read_upload(source)
-                    started=time.perf_counter(); is_compress=parsed.path.endswith("compress")
-                    if is_compress:
-                        archive_id=uuid.uuid4().hex; output_name=source_name+".p6nx"
-                        ARCHIVES.mkdir(parents=True,exist_ok=True); output=ARCHIVES/(archive_id+"_"+output_name)
-                        cmd=[str(exe),"c",str(source),str(output)]
-                    else:
-                        output=folder/(source_name.removesuffix(".p6nx") or "restored.bin"); output_name=output.name
-                        limit=params.get("max_output_bytes",["1073741824"])[0]
-                        if not limit.isdigit() or int(limit)>2**64-1: raise ValueError("سقف استخراج نامعتبر است.")
-                        cmd=[str(exe),"d",str(source),str(output),limit]
-                    run=subprocess.run(cmd,capture_output=True,text=True,timeout=24*60*60)
-                    elapsed=int((time.perf_counter()-started)*1000)
-                    if run.returncode:
-                        if is_compress: output.unlink(missing_ok=True)
-                        log_operation("compress" if is_compress else "extract",source_name,output_name,"failed",source.stat().st_size,0,elapsed,run.stderr or run.stdout)
-                        raise RuntimeError((run.stderr or run.stdout or "عملیات ناموفق بود").strip()[-3000:])
-                    if is_compress:
-                        db=connect_db(); db.execute("INSERT INTO archives VALUES (?,?,?,?,?)",(archive_id,output_name,output.name,output.stat().st_size,time.strftime("%Y-%m-%d %H:%M:%S"))); db.commit(); db.close()
-                    log_operation("compress" if is_compress else "extract",source_name,output_name,"success",source.stat().st_size,output.stat().st_size,elapsed)
-                    self.send_file(output,output_name)
-                return
+            if parsed.path in ("/api/compress", "/api/extract"):
+                if not exe:
+                    raise RuntimeError("فایل اجرایی PAQ6-Next پیدا نشد.")
+                raw = params.get("filename", ["input.bin"])[0]
+                source_name = safe_name(raw, "input.bin")
+                operation = "compress" if parsed.path.endswith("compress") else "extract"
+                limit = params.get("max_output_bytes", ["1073741824"])[0]
+                if not limit.isdigit() or int(limit) > 2**64 - 1:
+                    raise ValueError("سقف استخراج نامعتبر است.")
+                job_id = uuid.uuid4().hex
+                job_dir = DATA / "jobs" / job_id
+                job_dir.mkdir(parents=True, exist_ok=False)
+                source = job_dir / source_name
+                self.read_upload(source)
+                archive_id = uuid.uuid4().hex if operation == "compress" else ""
+                if operation == "compress":
+                    output_name = source_name + ".p6nx"
+                    ARCHIVES.mkdir(parents=True, exist_ok=True)
+                    output = ARCHIVES / (archive_id + "_" + output_name)
+                else:
+                    output_name = source_name[:-5] if source_name.lower().endswith(".p6nx") else source_name + ".restored"
+                    output = job_dir / output_name
+                with JOB_LOCK:
+                    JOBS[job_id] = {"id": job_id, "operation": operation, "status": "queued",
+                        "progress": 0.0, "processed_bytes": 0, "total_bytes": source.stat().st_size if operation == "compress" else 0,
+                        "output_name": output_name, "output_size": 0, "error": "", "source": source,
+                        "output": output, "process": None, "cancel_requested": False}
+                thread = threading.Thread(target=run_job, args=(job_id, exe, operation, source, output,
+                    source_name, output_name, archive_id, limit), daemon=True)
+                thread.start()
+                return self.send_json(202, {"job_id": job_id, "status": "queued"})
+            if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):
+                job_id = parsed.path.strip("/").split("/")[-2]
+                with JOB_LOCK:
+                    job = JOBS.get(job_id)
+                    if not job:
+                        return self.send_json(404, {"error": "عملیات پیدا نشد."})
+                    if job["status"] in ("completed", "failed", "cancelled"):
+                        return self.send_json(409, {"error": "این عملیات قبلاً پایان یافته است."})
+                    job["cancel_requested"] = True
+                    process = job.get("process")
+                    if process is not None and process.poll() is None:
+                        process.terminate()
+                    job["status"] = "cancelling"
+                return self.send_json(200, {"ok": True, "status": "cancelling"})
             if parsed.path == "/api/archives/delete":
                 length=int(self.headers.get("Content-Length","0"))
                 if length>2048: raise ValueError("درخواست نامعتبر است.")
