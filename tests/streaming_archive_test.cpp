@@ -16,7 +16,15 @@ int main() {
     std::string source(reinterpret_cast<const char*>(input.data()),input.size());
     std::istringstream input_stream(source,std::ios::in|std::ios::binary);
     std::stringstream archive_stream(std::ios::in|std::ios::out|std::ios::binary);
-    paq6next::Archive::compress(input_stream,archive_stream);
+    std::uint64_t compressed_progress = 0u;
+    paq6next::Archive::compress(input_stream, archive_stream,
+        [&](std::uint64_t done, std::uint64_t total) {
+            if (total != 0u || done < compressed_progress) throw std::runtime_error("Invalid compression progress");
+            compressed_progress = done;
+        });
+    if (compressed_progress != input.size()) {
+        std::cerr << "Compression progress did not reach the input size.\\n"; return 1;
+    }
     const auto streamed=archive_stream.str();
     if (streamed.size()!=reference.size() ||
         !std::equal(reference.begin(),reference.end(),
@@ -32,7 +40,15 @@ int main() {
 
     std::istringstream archive_input(streamed,std::ios::in|std::ios::binary);
     std::ostringstream extracted(std::ios::out|std::ios::binary);
-    paq6next::Archive::decompress(archive_input,extracted);
+    std::uint64_t extracted_progress = 0u;
+    paq6next::Archive::decompress(archive_input, extracted, 1ull << 30u,
+        [&](std::uint64_t done, std::uint64_t total) {
+            if (total != input.size() || done < extracted_progress) throw std::runtime_error("Invalid extraction progress");
+            extracted_progress = done;
+        });
+    if (extracted_progress != input.size()) {
+        std::cerr << "Extraction progress did not reach the output size.\\n"; return 1;
+    }
     if (extracted.str()!=source) {
         std::cerr<<"Streaming archive extraction differs from source.\\n"; return 1;
     }
