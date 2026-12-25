@@ -53,13 +53,22 @@ std::uint64_t read_u64(std::span<const std::uint8_t> in, std::size_t offset) {
         value |= static_cast<std::uint64_t>(in[offset + i]) << (i * 8u);
     return value;
 }
+constexpr std::array<std::uint32_t, 256> make_crc32_table() noexcept {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t i = 0; i < table.size(); ++i) {
+        std::uint32_t value = i;
+        for (unsigned bit = 0; bit < 8u; ++bit)
+            value = (value >> 1u) ^ ((value & 1u) ? 0xEDB88320u : 0u);
+        table[i] = value;
+    }
+    return table;
+}
+constexpr auto Crc32Table = make_crc32_table();
+
 std::uint32_t crc32(std::span<const std::uint8_t> data) noexcept {
     std::uint32_t crc = 0xFFFFFFFFu;
-    for (const auto byte : data) {
-        crc ^= byte;
-        for (unsigned bit = 0; bit < 8u; ++bit)
-            crc = (crc >> 1u) ^ ((crc & 1u) ? 0xEDB88320u : 0u);
-    }
+    for (const auto byte : data)
+        crc = (crc >> 8u) ^ Crc32Table[(crc ^ byte) & 0xFFu];
     return ~crc;
 }
 void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
