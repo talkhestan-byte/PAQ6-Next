@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(PAQ6Next VERSION 0.1.0 LANGUAGES CXX)
 option(PAQ6NEXT_BUILD_TESTS "Build PAQ6-Next tests" ON)
-add_library(paq6next_core src/core/version.cpp src/coder/arithmetic_coder.cpp)
+add_library(paq6next_core
+  src/core/version.cpp
+  src/coder/arithmetic_coder.cpp
+  src/archive/archive.cpp
+)
 target_include_directories(paq6next_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(paq6next_core PUBLIC cxx_std_20)
 if(MSVC)
@@ -31,4 +35,7 @@ if(PAQ6NEXT_BUILD_TESTS)
   add_executable(paq6next_adaptive_mixer_test tests/adaptive_probability_mixer_test.cpp)
   target_link_libraries(paq6next_adaptive_mixer_test PRIVATE paq6next_core)
   add_test(NAME adaptive_probability_mixer_round_trip COMMAND paq6next_adaptive_mixer_test)
+  add_executable(paq6next_archive_test tests/archive_test.cpp)
+  target_link_libraries(paq6next_archive_test PRIVATE paq6next_core)
+  add_test(NAME archive_round_trip COMMAND paq6next_archive_test)
 endif()
