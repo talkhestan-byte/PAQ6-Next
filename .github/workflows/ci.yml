@@ -13,6 +13,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
       - name: Configure
         run: cmake -S . -B build -DPAQ6NEXT_BUILD_TESTS=ON
       - name: Build
@@ -25,3 +29,9 @@ jobs:
       - name: Benchmark (Ubuntu)
         if: runner.os == 'Linux'
         run: ./build/paq6next_benchmark
+      - name: Comprehensive benchmark suite (Windows)
+        if: runner.os == 'Windows'
+        run: python benchmarks/benchmark_suite.py --exe .\\build\\Release\\paq6next.exe --size-mib 0.03125 --output-dir build\\benchmark-suite-results
+      - name: Comprehensive benchmark suite (Ubuntu)
+        if: runner.os == 'Linux'
+        run: python benchmarks/benchmark_suite.py --exe ./build/paq6next --size-mib 0.03125 --output-dir build/benchmark-suite-results
