@@ -1,4 +1,5 @@
 #include "paq6next/archive.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <random>
