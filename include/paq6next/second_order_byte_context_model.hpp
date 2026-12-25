@@ -1,6 +1,6 @@
 #pragma once
 
-#include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/compact_adaptive_bit_model.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,7 +42,7 @@ private:
                         previous_byte_) * 8u + bit_index_];
     }
 
-    std::vector<AdaptiveBitModel> models_;
+    std::vector<CompactAdaptiveBitModel> models_;
     std::uint8_t previous_previous_byte_{0u};
     std::uint8_t previous_byte_{0u};
     std::uint8_t current_byte_{0u};
