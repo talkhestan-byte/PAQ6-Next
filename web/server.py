@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Local web dashboard bridge for the PAQ6-Next streaming CLI."""
 from __future__ import annotations
-import argparse, json, os, re, subprocess, sys, tempfile
+import argparse, json, os, re, sqlite3, subprocess, sys, tempfile, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
+DATA = ROOT / "web-data"
+ARCHIVES = DATA / "archives"
+DB = DATA / "dashboard.sqlite3"
 MAX_UPLOAD = int(os.environ.get("PAQ6NEXT_MAX_UPLOAD", str(8 * 1024**3)))
 def find_exe():
     candidates = ([ROOT / "build" / "Release" / "paq6next.exe", ROOT / "build" / "paq6next.exe",
@@ -16,6 +19,19 @@ def find_exe():
     configured = os.environ.get("PAQ6NEXT_EXE")
     if configured: candidates.insert(0, Path(configured).expanduser().resolve())
     return next((p for p in candidates if p.is_file()), None)
+def connect_db():
+    DATA.mkdir(parents=True, exist_ok=True)
+    ARCHIVES.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DB)
+    db.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, operation TEXT NOT NULL, input_name TEXT NOT NULL, output_name TEXT NOT NULL, status TEXT NOT NULL, input_size INTEGER NOT NULL, output_size INTEGER NOT NULL, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL, details TEXT NOT NULL DEFAULT '')")
+    db.execute("CREATE TABLE IF NOT EXISTS archives (id TEXT PRIMARY KEY, name TEXT NOT NULL, disk_name TEXT NOT NULL, size INTEGER NOT NULL, created_at TEXT NOT NULL)")
+    db.commit()
+    return db
+def log_operation(operation, input_name, output_name, status, input_size, output_size, duration_ms, details=''):
+    db=connect_db()
+    db.execute("INSERT INTO history VALUES (?,?,?,?,?,?,?,?,?,?)", (uuid.uuid4().hex,operation,input_name,output_name,status,input_size,output_size,duration_ms,time.strftime('%Y-%m-%d %H:%M:%S'),details[:2000]))
+    db.commit(); db.close()
 def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
@@ -34,6 +50,18 @@ class Handler(BaseHTTPRequestHandler):
             data=(WEB/"dashboard.html").read_bytes()
             self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
             self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
+        if path == "/api/history":
+            db=connect_db(); rows=[dict(r) for r in db.execute("SELECT * FROM history ORDER BY rowid DESC LIMIT 200")]; db.close()
+            return self.send_json(200,{"items":rows})
+        if path == "/api/archives":
+            db=connect_db(); rows=[dict(r) for r in db.execute("SELECT id,name,size,created_at FROM archives ORDER BY rowid DESC")]; db.close()
+            return self.send_json(200,{"items":rows})
+        if path.startswith("/api/archives/") and path.endswith("/download"):
+            archive_id=path.split("/")[-2]; db=connect_db(); row=db.execute("SELECT * FROM archives WHERE id=?",(archive_id,)).fetchone(); db.close()
+            if not row: return self.send_json(404,{"error":"آرشیو پیدا نشد."})
+            target=ARCHIVES/row["disk_name"]
+            if not target.is_file(): return self.send_json(404,{"error":"فایل آرشیو روی دیسک پیدا نشد."})
+            return self.send_file(target,row["name"])
         if path == "/api/status":
             exe=find_exe()
             if not exe: return self.send_json(503,{"error":"فایل اجرایی پیدا نشد. ابتدا پروژه را با CMake بسازید."})
@@ -70,17 +98,35 @@ class Handler(BaseHTTPRequestHandler):
                 with tempfile.TemporaryDirectory(prefix="paq6next-") as td:
                     folder=Path(td); source=folder/source_name
                     self.read_upload(source)
-                    if parsed.path.endswith("compress"):
-                        output=folder/(source_name+".p6nx"); cmd=[str(exe),"c",str(source),str(output)]
+                    started=time.perf_counter(); is_compress=parsed.path.endswith("compress")
+                    if is_compress:
+                        archive_id=uuid.uuid4().hex; output_name=source_name+".p6nx"
+                        ARCHIVES.mkdir(parents=True,exist_ok=True); output=ARCHIVES/(archive_id+"_"+output_name)
+                        cmd=[str(exe),"c",str(source),str(output)]
                     else:
-                        output=folder/(source_name.removesuffix(".p6nx") or "restored.bin")
+                        output=folder/(source_name.removesuffix(".p6nx") or "restored.bin"); output_name=output.name
                         limit=params.get("max_output_bytes",["1073741824"])[0]
                         if not limit.isdigit() or int(limit)>2**64-1: raise ValueError("سقف استخراج نامعتبر است.")
                         cmd=[str(exe),"d",str(source),str(output),limit]
                     run=subprocess.run(cmd,capture_output=True,text=True,timeout=24*60*60)
-                    if run.returncode: raise RuntimeError((run.stderr or run.stdout or "عملیات ناموفق بود").strip()[-3000:])
-                    self.send_file(output,output.name)
+                    elapsed=int((time.perf_counter()-started)*1000)
+                    if run.returncode:
+                        if is_compress: output.unlink(missing_ok=True)
+                        log_operation("compress" if is_compress else "extract",source_name,output_name,"failed",source.stat().st_size,0,elapsed,run.stderr or run.stdout)
+                        raise RuntimeError((run.stderr or run.stdout or "عملیات ناموفق بود").strip()[-3000:])
+                    if is_compress:
+                        db=connect_db(); db.execute("INSERT INTO archives VALUES (?,?,?,?,?)",(archive_id,output_name,output.name,output.stat().st_size,time.strftime("%Y-%m-%d %H:%M:%S"))); db.commit(); db.close()
+                    log_operation("compress" if is_compress else "extract",source_name,output_name,"success",source.stat().st_size,output.stat().st_size,elapsed)
+                    self.send_file(output,output_name)
                 return
+            if parsed.path == "/api/archives/delete":
+                length=int(self.headers.get("Content-Length","0"))
+                if length>2048: raise ValueError("درخواست نامعتبر است.")
+                body=json.loads(self.rfile.read(length) or b"{}"); archive_id=str(body.get("id",""))
+                db=connect_db(); row=db.execute("SELECT * FROM archives WHERE id=?",(archive_id,)).fetchone()
+                if not row: db.close(); return self.send_json(404,{"error":"آرشیو پیدا نشد."})
+                (ARCHIVES/row["disk_name"]).unlink(missing_ok=True); db.execute("DELETE FROM archives WHERE id=?",(archive_id,)); db.commit(); db.close()
+                return self.send_json(200,{"ok":True})
             if parsed.path == "/api/benchmark":
                 length=int(self.headers.get("Content-Length","0"))
                 if length>4096: raise ValueError("درخواست بیش از حد بزرگ است.")
