@@ -4,6 +4,8 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include "paq6next/byte_context_model.hpp"
 #include "paq6next/run_length_model.hpp"
+#include "paq6next/second_order_byte_context_model.hpp"
+#include "paq6next/secondary_symbol_estimator.hpp"
 
 #include <cstdint>
 #include <iostream>
@@ -78,6 +80,50 @@ std::vector<std::uint8_t> make_legacy_v1_archive(
     return archive;
 }
 
+std::vector<std::uint8_t> make_legacy_v2_or_v3_archive(
+    const std::vector<std::uint8_t>& input, std::uint16_t version) {
+    paq6next::ArithmeticEncoder encoder;
+    paq6next::AdaptiveBitModel global_model;
+    paq6next::ByteContextModel context_model;
+    paq6next::SecondOrderByteContextModel second_order_model;
+    paq6next::AdaptiveProbabilityMixer order_mixer{128u, 1u};
+    paq6next::AdaptiveProbabilityMixer mixer{128u, 1u};
+    paq6next::RunLengthModel run_model;
+    paq6next::SecondarySymbolEstimator sse;
+    for (const auto byte : input) {
+        for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+            const bool bit = ((byte >> (7u - bit_index)) & 1u) != 0u;
+            const auto global_p = global_model.probability_zero();
+            const auto first_p = context_model.probability_zero();
+            const auto second_p = second_order_model.probability_zero();
+            const auto order_p = order_mixer.mix(first_p, second_p);
+            const auto run_p = run_model.probability_zero();
+            const auto context_p = static_cast<std::uint16_t>(
+                (static_cast<std::uint32_t>(order_p) * 3u + run_p + 2u) / 4u);
+            const auto mixed_p = mixer.mix(global_p, context_p);
+            const auto probability = version == 3u
+                ? sse.estimate(mixed_p, bit_index) : mixed_p;
+            encoder.encode_bit(bit, probability);
+            if (version == 3u) sse.update(mixed_p, bit_index, bit);
+            mixer.update(global_p, context_p, bit);
+            order_mixer.update(first_p, second_p, bit);
+            global_model.update(bit);
+            context_model.update(bit);
+            second_order_model.update(bit);
+            run_model.update(bit);
+        }
+    }
+    const auto payload = encoder.finish();
+    std::vector<std::uint8_t> archive{'P', '6', 'N', 'X'};
+    append_u16(archive, version);
+    append_u16(archive, 0u);
+    append_u64(archive, input.size());
+    append_u64(archive, payload.size());
+    append_u32(archive, test_crc32(input));
+    archive.insert(archive.end(), payload.begin(), payload.end());
+    return archive;
+}
+
 template <typename F>
 bool must_throw(F&& action, const char* label) {
     try { action(); }
@@ -109,9 +155,17 @@ int main() {
         return 1;
     }
 
+    for (const auto version : {2u, 3u}) {
+        const auto legacy = make_legacy_v2_or_v3_archive(repeated, static_cast<std::uint16_t>(version));
+        if (paq6next::Archive::decompress(legacy) != repeated) {
+            std::cerr << "Legacy P6NX v" << version << " archive was not decoded correctly.\n";
+            return 1;
+        }
+    }
+
     auto packed = paq6next::Archive::compress(repeated);
-    if (packed[4] != 3u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 3.\n";
+    if (packed[4] != 4u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 4.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
