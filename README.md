@@ -13,7 +13,7 @@ A cross-platform compression project inspired by the PAQ6/KGB architecture.
 - 32-bit arithmetic coder.
 - Adaptive global, first-order and second-order byte-context estimators.
 - Second-order context models, run-length prediction, fixed-point logistic gradient mixing and context-conditioned secondary symbol estimation (SSE).
-- P6NX v4 archive container with original size, payload size, version/flags and CRC-32 integrity check; the decoder retains P6NX v1 read support.
+- P6NX v4 archive container with original size, payload size, version/flags and CRC-32 integrity check; the decoder retains v1, v2 and v3 compatibility.
 - CLI commands for file compression and extraction.
 - Automated round-trip, malformed-input and deterministic mutation tests on Windows and Ubuntu.
 - A deterministic synthetic benchmark executable reporting archive size and encode/decode time.
@@ -28,9 +28,9 @@ Build with CMake, then:
 .\build\Release\paq6next.exe --version
 ```
 
-The decompressor enforces a default 1 GiB output limit. The current model is experimental, uses a fixed second-order context table (about 2 MiB), and may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; its results are not a substitute for testing your own files or a direct ZIP/7z comparison.
+The decompressor enforces a default 1 GiB output limit. The current model is experimental, uses a fixed second-order context table (about 2 MiB), an integer logistic gradient mixer and adaptive SSE; it may expand some inputs, especially already-compressed files. Run `paq6next_benchmark` to measure the included synthetic datasets; its results are not a substitute for testing your own files or a direct ZIP/7z comparison.
 
-## Benchmark\n\nBuild target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.\n\n## P6NX container (v2 writer, v1/v2 reader)
+## Benchmark\n\nBuild target `paq6next_benchmark` and run it to measure deterministic repeated-byte, text, CSV-like, JSON-like and random-byte datasets. It verifies every benchmark round-trip and reports input/archive sizes plus encode/decode times. These are synthetic measurements, not comparisons against ZIP/7z and not claims of a general compression ratio.\n\n## P6NX container (v4 writer, v1/v2/v3/v4 reader)
 
 All integer fields are little-endian. The fixed header is 28 bytes:
 
@@ -49,7 +49,7 @@ The container is not compatible with KGB or PAQ6 archives. Version 1 uses first-
 ## Design goals
 
 - Richer adaptive context models and specialized predictors.
-- Improved adaptive mixers and secondary symbol estimation (SSE).
+- Gradient-trained context mixing, richer context models and secondary symbol estimation (SSE).
 - A stable library boundary so Android/iOS front ends can reuse the same core.
 - Reproducible tests and benchmarks before performance claims.
 
