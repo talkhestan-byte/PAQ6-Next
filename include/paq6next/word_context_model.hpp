@@ -1,6 +1,6 @@
 #pragma once
 
-#include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/compact_adaptive_bit_model.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,14 +15,14 @@ namespace paq6next {
 // handled identically by encoder and decoder without locale dependencies.
 class WordContextModel final {
 public:
-    WordContextModel() : models_(ContextCount * 8u) {}
+    WordContextModel() : models_(ContextCount * 8u), cached_context_(context_key()) {}
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit_index) const noexcept {
-        return models_[context_key() * 8u + bit_index].probability_zero();
+        return models_[cached_context_ * 8u + bit_index].probability_zero();
     }
 
     void update(bool bit) noexcept {
-        models_[context_key() * 8u + bits_in_byte_].update(bit);
+        models_[cached_context_ * 8u + bits_in_byte_].update(bit);
         current_byte_ = static_cast<std::uint8_t>((current_byte_ << 1u) | (bit ? 1u : 0u));
         if (++bits_in_byte_ != 8u) return;
 
@@ -40,6 +40,7 @@ public:
 
         current_byte_ = 0u;
         bits_in_byte_ = 0u;
+        cached_context_ = context_key();
     }
 
 private:
@@ -65,7 +66,8 @@ private:
         return static_cast<std::size_t>(hash & (ContextCount - 1u));
     }
 
-    std::vector<AdaptiveBitModel> models_;
+    std::vector<CompactAdaptiveBitModel> models_;
+    std::size_t cached_context_{0u};
     std::uint32_t previous_token_hash_{FnvOffset};
     std::uint32_t older_token_hash_{FnvOffset};
     std::uint32_t current_token_hash_{FnvOffset};
