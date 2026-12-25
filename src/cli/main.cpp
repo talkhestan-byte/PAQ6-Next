@@ -66,12 +66,12 @@ int main(int argc, char** argv) {
                 paq6next::Archive::compress(input, archive);
                 const auto archive_size = std::filesystem::file_size(argv[3]);
                 std::cout << "Stream-compressed " << original_size << " bytes into "
-                          << archive_size << " bytes.\\n";
+                          << archive_size << " bytes.\n";
             } else {
                 const auto input = read_file(argv[2]);
                 const auto output = paq6next::Archive::decompress(input);
                 write_file(argv[3], output);
-                std::cout << "Extracted " << output.size() << " bytes.\\n";
+                std::cout << "Extracted " << output.size() << " bytes.\n";
             }
             return 0;
         } catch (const std::exception& error) {
