@@ -79,10 +79,12 @@ function qrender(k){
 function pauseGate(k){const q=qstate[k];if(!q.paused)return Promise.resolve();return new Promise(resolve=>q.waiters.push(resolve))}
 function packFolder(files){
  const root=(files[0].webkitRelativePath||files[0].name).split('/')[0];
+ if(files.length>65535)throw Error('تعداد فایل‌های پوشه از حد مجاز ZIP بیشتر است.');
+ const totalBytes=files.reduce((n,x)=>n+x.size,0);if(totalBytes>0xffffffff)throw Error('حجم پوشه برای بسته‌بندی ZIP باید کمتر از ۴ گیگابایت باشد.');
  const enc=new TextEncoder(),parts=[enc.encode('P6PK'),new Uint8Array(4)];
  new DataView(parts[1].buffer).setUint32(0,files.length,true);
  return (async()=>{for(const file of files){let path=file.webkitRelativePath||file.name;path=path.startsWith(root+'/')?path.slice(root.length+1):path;
-  const name=enc.encode(path.replace(/\\/g,'/'));if(!name.length||name.length>4096)throw Error('نام یا مسیر فایل پوشه نامعتبر است.');
+  const name=enc.encode(path.replace(/\\/g,'/'));if(!name.length||name.length>4096||path.startsWith('/')||path.split('/').some(x=>!x||x==='..'))throw Error('نام یا مسیر فایل پوشه نامعتبر است.');
   const meta=new Uint8Array(10),v=new DataView(meta.buffer);v.setUint16(0,name.length,true);v.setBigUint64(2,BigInt(file.size),true);
   parts.push(meta,name,file);
  }return new Blob(parts,{type:'application/octet-stream'})})();
@@ -90,20 +92,20 @@ function packFolder(files){
 function crc32(buf){let c=0xffffffff;for(const b of new Uint8Array(buf)){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
 async function bundleToZip(blob){
  const a=await blob.arrayBuffer(),v=new DataView(a),u=new Uint8Array(a);if(u.length<8||String.fromCharCode(...u.slice(0,4))!=='P6PK')return null;
- const count=v.getUint32(4,true);if(count>100000)throw Error('تعداد فایل‌های آرشیو پوشه غیرمجاز است.');
+ const count=v.getUint32(4,true);if(count>65535)throw Error('تعداد فایل‌های آرشیو پوشه غیرمجاز است.');
  let p=8,locals=[],centrals=[],offset=0;
  const put16=(x,n)=>{const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,true);x.push(b)};
  const put32=(x,n)=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,n>>>0,true);x.push(b)};
  for(let i=0;i<count;i++){
   if(p+10>a.byteLength)throw Error('فهرست آرشیو پوشه ناقص است.');
   const nl=v.getUint16(p,true),sz=Number(v.getBigUint64(p+2,true));p+=10;
-  if(!nl||nl>4096||p+nl+sz>a.byteLength||!Number.isSafeInteger(sz))throw Error('اطلاعات یکی از فایل‌های پوشه نامعتبر است.');
+  if(!nl||nl>4096||sz>0xffffffff||p+nl+sz>a.byteLength||!Number.isSafeInteger(sz))throw Error('اطلاعات یکی از فایل‌های پوشه نامعتبر است.');
   let name=new TextDecoder('utf-8',{fatal:true}).decode(u.slice(p,p+nl));p+=nl;
   name=name.replace(/\\/g,'/');if(name.startsWith('/')||name.split('/').some(x=>x==='..'||x===''))throw Error('مسیر ناامن در آرشیو پوشه شناسایی شد.');
   const nb=new TextEncoder().encode(name),data=u.slice(p,p+sz);p+=sz;const crc=crc32(data);
   const lh=[new Uint8Array([0x50,0x4b,0x03,0x04])];put16(lh,20);put16(lh,0);put16(lh,0);put16(lh,0);put16(lh,0);put32(lh,crc);put32(lh,sz);put32(lh,sz);put16(lh,nb.length);put16(lh,0);lh.push(nb,data);locals.push(...lh);
   const ch=[new Uint8Array([0x50,0x4b,0x01,0x02])];put16(ch,20);put16(ch,20);put16(ch,0);put16(ch,0);put16(ch,0);put16(ch,0);put32(ch,crc);put32(ch,sz);put32(ch,sz);put16(ch,nb.length);put16(ch,0);put16(ch,0);put16(ch,0);put16(ch,0);put32(ch,0);put32(ch,offset);ch.push(nb);centrals.push(...ch);
-  offset+=30+nb.length+sz;
+  offset+=30+nb.length+sz;if(offset>0xffffffff)throw Error('حجم ZIP از حد مجاز ۴ گیگابایت بیشتر است.');
  }
  if(p!==a.byteLength)throw Error('داده اضافی یا ناسازگار در آرشیو پوشه وجود دارد.');
  const centralSize=centrals.reduce((n,x)=>n+x.length,0),end=[new Uint8Array([0x50,0x4b,0x05,0x06])];put16(end,0);put16(end,0);put16(end,count);put16(end,count);put32(end,centralSize);put32(end,offset);put16(end,0);
