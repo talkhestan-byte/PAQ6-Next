@@ -131,8 +131,8 @@ A Persian RTL browser dashboard is included. It uses a small Python standard-lib
 2. Run `run-dashboard.bat` from the repository root.
 3. Open `http://127.0.0.1:8765` in your browser.
 
-The dashboard provides file compression and extraction downloads, engine status, and the comprehensive benchmark report. The bridge streams uploaded files to temporary disk files and invokes the CLI; it does not load the complete input into Python memory. Temporary working files are removed after each operation. The browser currently downloads the completed result as a file.
+The dashboard provides file compression and extraction downloads, engine status, and the comprehensive benchmark report. Compressed archives are now retained in the local `web-data/archives` library and can be downloaded or deleted from the browser. A persistent SQLite operation history records successful and failed CLI operations, input/output sizes and elapsed time. The bridge streams uploaded files to disk and invokes the CLI; it does not load the complete input into Python memory. Temporary upload and extraction files are removed after each operation.
 
 Security: the service binds to localhost only by default. Remote binding is deliberately disabled unless `PAQ6NEXT_ALLOW_REMOTE=1` is set and a trusted network is used. Do not expose this development service directly to the public internet. Upload limit defaults to 8 GiB and can be changed with `PAQ6NEXT_MAX_UPLOAD`. Extraction retains the CLI's default 1 GiB output safety limit.
 
-The dashboard is an initial functional web interface, not yet a production deployment service: operation history, persistent archive catalog, authentication, resumable uploads and live byte-level progress are future enhancements.
+The dashboard remains a local-first initial release, not a production deployment service. Authentication, resumable uploads, multi-file/folder jobs, cancellation and live byte-level progress are future enhancements. The archive library and operation history are stored under `web-data`; back up this directory to preserve them.
