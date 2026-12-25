@@ -13,11 +13,11 @@ namespace paq6next {
 // cannot change its decisions.
 class DataTypeModel final {
 public:
-    static constexpr std::size_t RegimeCount = 5u;
+    static constexpr std::size_t RegimeCount = 6u;
     static constexpr std::size_t WindowSize = 256u;
 
     // Regimes: 0=binary/general, 1=prose/text, 2=numeric, 3=structured text,
-    // 4=high-byte/UTF-8-heavy. Classification is heuristic, not file-format detection.
+    // 4=high-byte/UTF-8-heavy, 5=high-entropy/likely precompressed. Classification is heuristic.
     [[nodiscard]] unsigned regime() const noexcept { return regime_; }
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit_index) const noexcept {
@@ -60,6 +60,7 @@ private:
     }
 
     void add_features(std::uint8_t value) noexcept {
+        if (frequency_[value]++ == 0u) ++unique_bytes_;
         if (is_printable(value)) ++printable_;
         if (is_digit(value)) ++digits_;
         if (is_structural(value)) ++structural_;
@@ -67,6 +68,7 @@ private:
         if (value == 0u) ++zero_bytes_;
     }
     void remove_features(std::uint8_t value) noexcept {
+        if (--frequency_[value] == 0u) --unique_bytes_;
         if (is_printable(value)) --printable_;
         if (is_digit(value)) --digits_;
         if (is_structural(value)) --structural_;
@@ -97,8 +99,11 @@ private:
         const auto structural = static_cast<std::uint32_t>(structural_);
         const auto high = static_cast<std::uint32_t>(high_bytes_);
         const auto zeros = static_cast<std::uint32_t>(zero_bytes_);
+        const auto unique = static_cast<std::uint32_t>(unique_bytes_);
 
-        if (high * 5u >= n || (printable * 100u < n * 55u && high != 0u)) {
+        if (n >= 192u && unique * 100u >= n * 55u && printable * 100u < n * 75u) {
+            regime_ = 5u;
+        } else if (high * 5u >= n || (printable * 100u < n * 55u && high != 0u)) {
             regime_ = 4u;
         } else if (zeros * 32u >= n || printable * 100u < n * 55u) {
             regime_ = 0u;
@@ -116,6 +121,7 @@ private:
 
     std::array<CompactAdaptiveBitModel, CellCount> cells_{};
     std::array<std::uint8_t, WindowSize> window_{};
+    std::array<std::uint16_t, 256u> frequency_{};
     std::size_t window_pos_{0u};
     std::size_t sample_count_{0u};
     std::size_t printable_{0u};
@@ -123,6 +129,7 @@ private:
     std::size_t structural_{0u};
     std::size_t high_bytes_{0u};
     std::size_t zero_bytes_{0u};
+    std::size_t unique_bytes_{0u};
     std::uint8_t prefix_{0u};
     unsigned bit_index_{0u};
     unsigned regime_{0u};
