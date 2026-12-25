@@ -303,7 +303,7 @@ bool stream_decode_matches(const std::vector<std::uint8_t>& archive,
     std::ostringstream output(std::ios::out|std::ios::binary);
     try { paq6next::Archive::decompress(input,output); }
     catch (const std::exception& error) {
-        std::cerr<<"Streaming legacy decode failed: "<<error.what()<<'\\n';
+        std::cerr<<"Streaming legacy decode failed: "<<error.what()<<'\n';
         return false;
     }
     const auto restored=output.str();
@@ -363,21 +363,21 @@ int main() {
     const auto legacy_v5 = make_legacy_v5_archive(repeated);
     if (!stream_decode_matches(legacy_v5,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_v5) != repeated) {
-        std::cerr << "Legacy P6NX v5 archive was not decoded correctly.\\n";
+        std::cerr << "Legacy P6NX v5 archive was not decoded correctly.\n";
         return 1;
     }
 
     const auto legacy_v6 = make_legacy_v6_archive(repeated);
     if (!stream_decode_matches(legacy_v6,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_v6) != repeated) {
-        std::cerr << "Legacy P6NX v6 archive was not decoded correctly.\\n";
+        std::cerr << "Legacy P6NX v6 archive was not decoded correctly.\n";
         return 1;
     }
 
     const auto legacy_v7 = make_legacy_v7_archive(repeated);
     if (!stream_decode_matches(legacy_v7,repeated)) return 1;
     if (paq6next::Archive::decompress(legacy_v7) != repeated) {
-        std::cerr << "Legacy P6NX v7 archive was not decoded correctly.\\n";
+        std::cerr << "Legacy P6NX v7 archive was not decoded correctly.\n";
         return 1;
     }
 
