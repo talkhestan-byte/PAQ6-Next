@@ -72,6 +72,29 @@ The default corpus uses 1 MiB per dataset; change `--size-mib` to increase or re
 
 ZIP and GZIP comparisons use the documented settings above; optional 7-Zip uses `-mx=9`. If 7-Zip is unavailable it is clearly marked as skipped. The generated corpus is synthetic and deterministic, not a representative distribution of real user files. Do not describe its averages as a universal compression ratio; for a defensible real-world estimate, run the suite against a disclosed, representative corpus of actual files and report its composition.
 
+
+## Android test application (APK)
+
+The Android app is a lightweight WebView client for the existing PAQ6-Next desktop dashboard; compression and extraction still run on the computer that hosts the C++ engine. It is not a standalone Android compressor.
+
+1. Build the C++ CLI on the computer and start the dashboard server from the repository root:
+   ```bash
+   # Linux/macOS
+   PAQ6NEXT_ALLOW_REMOTE=1 python3 web/server.py --host 0.0.0.0 --port 8765
+   ```
+   On Windows PowerShell:
+   ```powershell
+   $env:PAQ6NEXT_ALLOW_REMOTE="1"
+   python web/server.py --host 0.0.0.0 --port 8765
+   ```
+2. Allow TCP port 8765 through the computer's firewall on a trusted private network.
+3. Install the APK, enter the computer's LAN address (for example `http://192.168.1.100:8765`) and connect.
+4. Use the Android file picker to select files for compression or extraction.
+
+**Security:** the current dashboard server has no user authentication. Do not expose port 8765 to the public internet or an untrusted network. Use it only on a trusted LAN; add authentication and HTTPS before remote/public deployment.
+
+The Android debug APK is built by GitHub Actions on changes under `android/`. Download it from the latest successful **Android APK** workflow run's artifact named `PAQ6-Next-Android-debug`. Debug APKs are for testing and are not Play Store releases.
+
 ## P6NX container (v12 writer, v1-v11 reader)
 
 All integer fields are little-endian. The fixed header is 28 bytes:
