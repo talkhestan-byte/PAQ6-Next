@@ -77,13 +77,13 @@ int main() {
 
     paq6next::AdaptiveProbabilityMixer mixer{128u, 4u};
     for (unsigned i = 0; i < 100u; ++i)
-        mixer.update(10000u, 60000u, true);
+        mixer.update(10000u, 60000u, false);
     if (mixer.context_weight() != 256u) {
         std::cerr << "Mixer did not learn to prefer the better context model.\n";
         return 1;
     }
     for (unsigned i = 0; i < 100u; ++i)
-        mixer.update(60000u, 10000u, true);
+        mixer.update(10000u, 60000u, true);
     if (mixer.context_weight() != 0u) {
         std::cerr << "Mixer did not learn to prefer the better global model.\n";
         return 1;
