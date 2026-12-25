@@ -37,7 +37,8 @@ public:
  std::uint16_t probability_zero(unsigned bp) const {
   const auto regime=data_.regime();
   const std::array<std::uint16_t,15> p{global_.probability_zero(),context_.probability_zero(),second_.probability_zero(),run_.probability_zero(),long_match_.probability_zero(bp),fourth_.probability_zero(bp),word_.probability_zero(bp),delta_.probability_zero(bp),text_.probability_zero(bp),continuation_.probability_zero(bp),sparse_.probability_zero(bp),multi_.probability_zero(bp),data_.probability_zero(bp),numeric_.probability_zero(bp),utf8_.probability_zero(bp)};
-  const auto mixed=mixer_.mix(router_.route(p,regime,bp),regime,bp);\n   return sse_.estimate(mixed,bp);
+  const auto mixed=mixer_.mix(router_.route(p,regime,bp),regime,bp);
+   return sse_.estimate(mixed,bp);
  }
  void update(bool bit,unsigned bp) {
   const auto regime=data_.regime();
