@@ -1,6 +1,7 @@
 #include "paq6next/arithmetic_coder.hpp"
 #include "paq6next/hierarchical_context_expert_model.hpp"
 #include "paq6next/adaptive_bit_model.hpp"
+#include "paq6next/compact_adaptive_bit_model.hpp"
 #include "paq6next/byte_context_model.hpp"
 #include "paq6next/second_order_byte_context_model.hpp"
 #include "paq6next/run_length_model.hpp"
