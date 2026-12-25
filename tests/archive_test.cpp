@@ -52,9 +52,9 @@ int main() {
     if (!must_throw([&] { (void)paq6next::Archive::decompress(packed, 100u); },
                     "output limit")) return 1;
 
-    auto damaged = packed;
-    damaged.back() ^= 0x01u;
-    if (!must_throw([&] { (void)paq6next::Archive::decompress(damaged); },
+    auto damaged_checksum = packed;
+    damaged_checksum[24] ^= 0x01u;
+    if (!must_throw([&] { (void)paq6next::Archive::decompress(damaged_checksum); },
                     "checksum mismatch")) return 1;
 
     std::cout << "P6NX archive tests passed.\n";
