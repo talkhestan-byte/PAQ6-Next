@@ -36,6 +36,7 @@ public:
     ArithmeticDecoder(std::istream& input, std::uint64_t payload_size) noexcept;
     [[nodiscard]] bool decode_bit(std::uint16_t p_zero) noexcept;
     [[nodiscard]] bool input_valid() const noexcept { return input_valid_; }
+    [[nodiscard]] bool finish_input() noexcept;
 private:
     [[nodiscard]] bool read_bit() noexcept;
     std::span<const std::uint8_t> input_;
