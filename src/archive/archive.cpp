@@ -4,6 +4,7 @@
 #include "paq6next/adaptive_probability_mixer.hpp"
 #include "paq6next/arithmetic_coder.hpp"
 #include "paq6next/byte_context_model.hpp"
+#include "paq6next/run_length_model.hpp"
 
 #include <array>
 #include <limits>
@@ -56,15 +57,20 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
     AdaptiveBitModel global_model;
     ByteContextModel context_model;
     AdaptiveProbabilityMixer mixer{128u, 1u};
+    RunLengthModel run_model;
     for (const auto byte : input) {
         for (int i = 7; i >= 0; --i) {
             const bool bit = ((byte >> i) & 1u) != 0u;
             const auto global_p = global_model.probability_zero();
-            const auto context_p = context_model.probability_zero();
+            const auto byte_context_p = context_model.probability_zero();
+            const auto run_p = run_model.probability_zero();
+            const auto context_p = static_cast<std::uint16_t>(
+                (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
             encoder.encode_bit(bit, mixer.mix(global_p, context_p));
             mixer.update(global_p, context_p, bit);
             global_model.update(bit);
             context_model.update(bit);
+            run_model.update(bit);
         }
     }
 }
@@ -76,7 +82,8 @@ std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input)
     const auto payload = encoder.finish();
 
     if (input.size() > std::numeric_limits<std::uint64_t>::max() ||
-        payload.size() > std::numeric_limits<std::uint64_t>::max())
+        payload.size() > std::numeric_limits<std::uint64_t>::max() ||
+        payload.size() > std::vector<std::uint8_t>{}.max_size() - HeaderSize)
         throw std::length_error("Input is too large for the P6NX container");
 
     std::vector<std::uint8_t> result;
@@ -117,6 +124,7 @@ std::vector<std::uint8_t> Archive::decompress(
     AdaptiveBitModel global_model;
     ByteContextModel context_model;
     AdaptiveProbabilityMixer mixer{128u, 1u};
+    RunLengthModel run_model;
 
     std::vector<std::uint8_t> output;
     output.reserve(static_cast<std::size_t>(original_size));
@@ -124,11 +132,15 @@ std::vector<std::uint8_t> Archive::decompress(
         std::uint8_t byte = 0u;
         for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
             const auto global_p = global_model.probability_zero();
-            const auto context_p = context_model.probability_zero();
+            const auto byte_context_p = context_model.probability_zero();
+            const auto run_p = run_model.probability_zero();
+            const auto context_p = static_cast<std::uint16_t>(
+                (static_cast<std::uint32_t>(byte_context_p) * 3u + run_p + 2u) / 4u);
             const bool bit = decoder.decode_bit(mixer.mix(global_p, context_p));
             mixer.update(global_p, context_p, bit);
             global_model.update(bit);
             context_model.update(bit);
+            run_model.update(bit);
             byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
         }
         output.push_back(byte);
