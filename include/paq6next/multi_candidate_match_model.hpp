@@ -13,10 +13,10 @@ namespace paq6next {
 // The predictor is byte-history based and does not emit LZ references.
 class MultiCandidateMatchModel final {
 public:
-    MultiCandidateMatchModel() : table_(TableSize) { cached_key_ = key(); }
+    MultiCandidateMatchModel() : table_(TableSize) {}
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit) const noexcept {
-        if (candidate_count_ == 0u || vote_total_ == 0u) return 32768u;
+        if (candidate_count_ == 0u) return 32768u;
         const auto index = bit & 7u;
         const auto difference = static_cast<int>(zero_votes_[index]) -
                                 static_cast<int>(one_votes_[index]);
@@ -81,12 +81,10 @@ private:
             entry.positions[0] = position_ - 3u;
             if (entry.count < 4u) ++entry.count;
         }
-        cached_key_ = position_ >= 3u ? key() : 0u;
     }
 
     std::array<std::uint8_t, HistorySize> history_{};
     std::vector<Entry> table_;
-    std::size_t cached_key_{0u};
     std::uint64_t position_{0u};
     std::uint8_t current_{0u};
     std::uint8_t candidate_count_{0u};
