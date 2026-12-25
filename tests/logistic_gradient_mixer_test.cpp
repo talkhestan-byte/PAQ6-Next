@@ -5,9 +5,18 @@
 int main() {
  using Mixer=paq6next::LogisticGradientMixer<4>;
  Mixer mixer;
+ Mixer cached_mixer;
  const std::array<std::uint16_t,4> predictors{20000u,20000u,20000u,20000u};
  const auto before=mixer.mix(predictors);
- for(unsigned i=0;i<3000u;++i) mixer.update(predictors,false);
+ for(unsigned i=0;i<3000u;++i) {
+  mixer.update(predictors,false);
+  const auto predicted=cached_mixer.mix(predictors);
+  cached_mixer.update(predictors,false,predicted);
+ }
+ if(mixer.weights()!=cached_mixer.weights()) {
+  std::cerr<<"Cached-probability update changed mixer state.\\n";
+  return 4;
+ }
  const auto after=mixer.mix(predictors);
  if(after<=before) {
   std::cerr<<"Gradient mixer failed to learn zero-heavy outcomes.\n";
