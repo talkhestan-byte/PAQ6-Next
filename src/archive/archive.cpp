@@ -17,6 +17,8 @@
 #include "paq6next/bit_position_mixer.hpp"
 #include "paq6next/sparse_long_context_model.hpp"
 #include "paq6next/multi_candidate_match_model.hpp"
+#include "paq6next/data_type_model.hpp"
+#include "paq6next/data_regime_mixer.hpp"
 
 #include <array>
 #include <limits>
@@ -30,7 +32,7 @@ constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
 constexpr std::uint16_t LegacyFormatVersion = 1u;
 constexpr std::uint16_t PreviousFormatVersion = 3u;
 constexpr std::uint16_t SseFormatVersion = 3u;
-constexpr std::uint16_t FormatVersion = 10u;
+constexpr std::uint16_t FormatVersion = 11u;
 constexpr std::size_t HeaderSize = 28u;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -257,8 +259,58 @@ private:
     SecondarySymbolEstimator sse_;
 };
 
+class V11EncoderState final {
+public:
+    void process(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
+        for (const auto byte : input) {
+            for (int i = 7; i >= 0; --i) {
+                const bool bit = ((byte >> i) & 1u) != 0u;
+                const auto bit_index = static_cast<unsigned>(7 - i);
+                const auto regime = data_model_.regime();
+                const std::array<std::uint16_t, 13> predictions{
+                    global_model_.probability_zero(), context_model_.probability_zero(),
+                    second_order_model_.probability_zero(), run_model_.probability_zero(),
+                    long_match_model_.probability_zero(bit_index),
+                    fourth_order_model_.probability_zero(bit_index),
+                    word_model_.probability_zero(bit_index), delta_model_.probability_zero(bit_index),
+                    text_model_.probability_zero(bit_index), continuation_model_.probability_zero(bit_index),
+                    sparse_model_.probability_zero(bit_index), multi_match_model_.probability_zero(bit_index),
+                    data_model_.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer_.mix(predictions, regime, bit_index);
+                encoder.encode_bit(bit, sse_.estimate(mixed_p, bit_index));
+                sse_.update(mixed_p, bit_index, bit);
+                mixer_.update(predictions, bit, mixed_p, regime, bit_index);
+                global_model_.update(bit); context_model_.update(bit);
+                second_order_model_.update(bit); run_model_.update(bit);
+                long_match_model_.update(bit); fourth_order_model_.update(bit);
+                word_model_.update(bit); delta_model_.update(bit);
+                text_model_.update(bit); continuation_model_.update(bit);
+                sparse_model_.update(bit); multi_match_model_.update(bit);
+                data_model_.update(bit);
+            }
+        }
+    }
+private:
+    AdaptiveBitModel global_model_;
+    ByteContextModel context_model_;
+    SecondOrderByteContextModel second_order_model_;
+    RunLengthModel run_model_;
+    LongRangeMatchModel long_match_model_;
+    FourthOrderByteContextModel fourth_order_model_;
+    WordContextModel word_model_;
+    ByteDeltaModel delta_model_;
+    TextStructureModel text_model_;
+    MatchContinuationModel continuation_model_;
+    SparseLongContextModel sparse_model_;
+    MultiCandidateMatchModel multi_match_model_;
+    DataTypeModel data_model_;
+    DataRegimeMixer<13> mixer_;
+    SecondarySymbolEstimator sse_;
+};
+
 void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& encoder) {
-    V10EncoderState state;
+    V11EncoderState state;
     state.process(input, encoder);
 }
 std::vector<std::uint8_t> make_header(std::uint64_t original_size,
@@ -554,9 +606,8 @@ void decode_payload(std::uint16_t archive_version, std::uint64_t original_size,
             }
             emit(byte);
         }
-    } else {
-        // P6NX v10 adds a sparse long-context predictor and a four-candidate
-        // rolling match predictor. This branch is mirrored by V10EncoderState.
+    } else if (archive_version == 10u) {
+        // P6NX v10: sparse long-context and four-candidate rolling match predictors.
         AdaptiveBitModel global_model;
         ByteContextModel context_model;
         SecondOrderByteContextModel second_order_model;
@@ -594,6 +645,54 @@ void decode_payload(std::uint16_t archive_version, std::uint64_t original_size,
                 word_model.update(bit); delta_model.update(bit);
                 text_model.update(bit); continuation_model.update(bit);
                 sparse_model.update(bit); multi_match_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            emit(byte);
+        }
+    } else {
+        // P6NX v11: online data-regime detection, a regime-conditioned predictor,
+        // and independently trained mixers for six data classes.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LongRangeMatchModel long_match_model;
+        FourthOrderByteContextModel fourth_order_model;
+        WordContextModel word_model;
+        ByteDeltaModel delta_model;
+        TextStructureModel text_model;
+        MatchContinuationModel continuation_model;
+        SparseLongContextModel sparse_model;
+        MultiCandidateMatchModel multi_match_model;
+        DataTypeModel data_model;
+        DataRegimeMixer<13> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const auto regime = data_model.regime();
+                const std::array<std::uint16_t, 13> predictions{
+                    global_model.probability_zero(), context_model.probability_zero(),
+                    second_order_model.probability_zero(), run_model.probability_zero(),
+                    long_match_model.probability_zero(bit_index),
+                    fourth_order_model.probability_zero(bit_index),
+                    word_model.probability_zero(bit_index), delta_model.probability_zero(bit_index),
+                    text_model.probability_zero(bit_index), continuation_model.probability_zero(bit_index),
+                    sparse_model.probability_zero(bit_index), multi_match_model.probability_zero(bit_index),
+                    data_model.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer.mix(predictions, regime, bit_index);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit, mixed_p, regime, bit_index);
+                global_model.update(bit); context_model.update(bit);
+                second_order_model.update(bit); run_model.update(bit);
+                long_match_model.update(bit); fourth_order_model.update(bit);
+                word_model.update(bit); delta_model.update(bit);
+                text_model.update(bit); continuation_model.update(bit);
+                sparse_model.update(bit); multi_match_model.update(bit);
+                data_model.update(bit);
                 byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
             }
             emit(byte);
@@ -641,7 +740,7 @@ void Archive::compress(std::istream& input, std::iostream& output,
         throw std::runtime_error("Cannot determine P6NX payload position");
 
     ArithmeticEncoder encoder(output);
-    V10EncoderState models;
+    V11EncoderState models;
     Crc32State checksum;
     std::array<std::uint8_t, ChunkSize> buffer{};
     std::uint64_t original_size = 0u;
@@ -693,7 +792,7 @@ void Archive::decompress(std::istream& input, std::ostream& output,
     if (archive_version != LegacyFormatVersion && archive_version != 2u &&
         archive_version != PreviousFormatVersion && archive_version != 4u &&
         archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u)
+        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(header_span, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -749,7 +848,7 @@ std::vector<std::uint8_t> Archive::decompress(
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
     if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != 4u && archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != FormatVersion)
+        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");

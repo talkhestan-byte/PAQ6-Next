@@ -5,7 +5,7 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 **Initial target:** Windows 10 and Windows 11 (x64).  
 **Planned portability:** Linux, Android (NDK), and potentially iOS through the same platform-independent C++ core.
 
-> Status: experimental. The project creates and extracts its own P6NX v10 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
+> Status: experimental. The project creates and extracts its own P6NX v11 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
 
 ## Current capabilities
 
@@ -15,13 +15,13 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 - Run-length and hashed long-range match predictors.
 - Differential byte-transition predictor conditioned on the previous byte and bit position.
 - Fixed-point logistic gradient mixing and context-conditioned secondary symbol estimation (SSE).
-- P6NX v10 writer with original size, payload size, version/flags and CRC-32 integrity check.
+- P6NX v11 writer with original size, payload size, version/flags and CRC-32 integrity check.
 - Decoder compatibility paths for P6NX v1 through v8.
 - Bounded-memory streaming compression and extraction in the CLI and C++ archive API.
 - Automated round-trip, legacy compatibility, malformed-input and deterministic mutation tests on Windows and Ubuntu.
 - A deterministic synthetic benchmark executable reporting archive size and encode/decode time.
 
-P6NX v10 combines twelve predictors: global, first-order byte context, second-order byte context, run-length, hashed long-range successor, fourth-order byte context, word/token context, differential byte transition, structured text context, rolling-history match continuation, sparse long context and four-candidate match voting. Eight independent logistic mixers are trained, one for each bit position, followed by SSE calibration.
+P6NX v11 combines thirteen predictors: the twelve v10 predictors plus an online data-regime-conditioned bit predictor. A deterministic 256-byte rolling profile classifies local regions as general/binary, prose text, numeric, structured text, high-byte-heavy or high-entropy/likely precompressed. Six independent adaptive ensembles are maintained, each with eight bit-position mixers; only the active regime's mixer is trained. The regime predictor and mixer selection are updated identically by encoder and decoder, without a pre-scan or chunk-boundary reset, followed by SSE calibration.
 
 ## Command line
 
@@ -44,9 +44,10 @@ The decompressor enforces a default 1 GiB output limit. Pass a larger `max-outpu
 - Fourth-order and word-context hashes are cached and recomputed only when a complete input byte changes the context, avoiding repeated hash work for each bit.
 - The v9 structured-text predictor uses a 128 KiB compact context table. The rolling-history match-continuation predictor uses a 64 KiB byte ring plus a 65,536-entry heap-allocated context table (about 1 MiB); the table is heap-backed so the enlarged model does not consume the Windows thread stack.
 - The v10 sparse long-context predictor adds a 32,768-context compact table (about 512 KiB). The multi-candidate match predictor uses a 64 KiB byte ring and 32,768 entries holding four 64-bit occurrence positions (roughly 1.25 MiB, implementation alignment dependent). Both match tables are heap-backed; memory remains bounded independently of input size.
+- The v11 data-regime predictor uses 12,288 compact probability cells (about 24 KiB) and a 256-byte rolling profile window. Six separate mixer banks are small fixed-size adaptive weight sets; no input-sized classification buffer or pre-scan is required.
 - CRC-32 now uses a 256-entry lookup table instead of eight polynomial steps per byte.
 - Streaming compression and extraction process input/output in 64 KiB buffers. Predictor, mixer and arithmetic-coder state remains alive across chunk boundaries, so chunking does not reset or alter the coding sequence.
-- Streaming compression writes a placeholder header and patches the existing 28-byte P6NX header after payload size and incremental CRC-32 are known. No container version change is needed; the output stream must be seekable.
+- Streaming compression writes a placeholder header and patches the existing 28-byte P6NX header after payload size and incremental CRC-32 are known. No additional header fields are needed; the output stream must be seekable.
 - Streaming extraction reads only the declared payload length, detects truncated payloads, rejects trailing data, verifies CRC-32, and writes through a bounded output buffer. The CLI writes to a temporary file and publishes it only after successful verification.
 - The in-memory span-based APIs remain available. The streaming CLI does not keep the complete source, archive payload or restored output in RAM; memory use is bounded by the fixed model tables and I/O buffers rather than file size.
 
@@ -71,21 +72,21 @@ The default corpus uses 1 MiB per dataset; change `--size-mib` to increase or re
 
 ZIP and GZIP comparisons use the documented settings above; optional 7-Zip uses `-mx=9`. If 7-Zip is unavailable it is clearly marked as skipped. The generated corpus is synthetic and deterministic, not a representative distribution of real user files. Do not describe its averages as a universal compression ratio; for a defensible real-world estimate, run the suite against a disclosed, representative corpus of actual files and report its composition.
 
-## P6NX container (v10 writer, v1-v9 reader)
+## P6NX container (v11 writer, v1-v10 reader)
 
 All integer fields are little-endian. The fixed header is 28 bytes:
 
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 4 | Magic: `P6NX` |
-| 4 | 2 | Format version: 10 for new archives; versions 1 through 9 remain readable |
+| 4 | 2 | Format version: 11 for new archives; versions 1 through 10 remain readable |
 | 6 | 2 | Flags: reserved, must be zero |
 | 8 | 8 | Original size |
 | 16 | 8 | Arithmetic payload size |
 | 24 | 4 | CRC-32 of original data |
 | 28 | variable | Arithmetic-coded payload |
 
-Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds differential byte-transition prediction; version 9 adds structured text contexts, rolling-history match continuation and per-bit-position adaptive mixing. All previous decode paths are retained.
+Version 1 uses first-order prediction; version 2 adds second-order prediction; version 3 adds adaptive SSE calibration; version 4 introduced logistic gradient mixing; version 5 added long-range matching; version 6 adds a hashed fourth-order byte-context predictor; version 7 adds the word/token-context predictor; version 8 adds differential byte-transition prediction; version 9 adds structured text contexts, rolling-history match continuation and per-bit-position adaptive mixing; version 10 adds sparse long-context and four-candidate match prediction; version 11 adds online data-regime detection and six independently trained mixer banks. All previous decode paths are retained.
 
 The container is not compatible with KGB or PAQ6 archives. CRC-32 detects accidental corruption; it is not a cryptographic integrity mechanism.
 
@@ -139,11 +140,13 @@ Security: the service binds to localhost only by default. Remote binding is deli
 
 The dashboard remains a local-first initial release, not a production deployment service. It supports selecting multiple files or a folder for sequential batch compression/extraction, displays file-by-file queue progress, and can stop the queue after the current file completes. The dashboard now reports actual byte-level progress from the C++ streaming engine, supports immediate cancellation of the active native process, and stops the remaining batch queue after cancellation. Folder selection is packed into one P6PK directory bundle before P6NX compression; relative paths are retained, and extraction validates the bundle paths before producing a ZIP file with the original directory layout. P6PK stores a file count followed by UTF-8 relative paths, 64-bit file lengths and raw file bytes; the outer P6NX CRC protects the complete bundle. The browser ZIP export currently uses classic ZIP32, so folder bundles are limited to 65,535 files and less than 4 GiB total data. The batch queue supports pausing/resuming and reordering or removing pending items. Folder bundles are browser-generated and count toward the configured upload-size limit. Jobs run asynchronously and expose status/progress polling endpoints. Authentication and resumable uploads remain future enhancements. The archive library and operation history are stored under `web-data`; back up this directory to preserve them.
 
-### P6NX v9 and v10 predictor upgrades
+### P6NX v9, v10 and v11 predictor upgrades
 
 The v9 ensemble adds two text-oriented predictors: the original token-history model plus a structured text model that conditions on token prefixes, preceding token identities, token length and separator/UTF-8 byte classes. It also adds a rolling 64 KiB history match-continuation predictor. A repeated three-byte context can select the successor byte at its previous occurrence; confidence is updated as the match continues or diverges. This is a prediction model, not an LZ copy command, and it does not change the arithmetic-coded payload into a reference-based format.
 
-The ten predictors are combined by eight independent fixed-point logistic mixers, one per bit position, followed by the existing SSE calibration. Encoder and decoder use identical deterministic updates. P6NX v1-v9 decode paths remain separate and unchanged. These are experimental model additions; no compression-ratio improvement is claimed until representative file benchmarks confirm it.
+The ten predictors are combined by eight independent fixed-point logistic mixers, one per bit position, followed by the existing SSE calibration. Encoder and decoder use identical deterministic updates. P6NX v1-v10 decode paths remain separate and unchanged. These are experimental model additions; no compression-ratio improvement is claimed until representative file benchmarks confirm it.
 
 
 P6NX v10 adds a sparse hashed long-context model that combines 5-byte and 9-byte rolling histories in a fixed-size compact table. It also adds a multi-candidate match predictor that retains four recent occurrences for each hashed three-byte context and combines their following-byte predictions with recency-weighted votes. This is still predictive arithmetic coding, not LZ reference emission. v10 is experimental; benchmark results must determine whether the extra memory and CPU cost improve compression on real datasets.
+
+P6NX v11 adds a streaming-safe online data-regime classifier with a 256-byte rolling feature window and a compact context predictor keyed by detected regime, bit position and partial-byte prefix. The classifier tracks printable bytes, digits, structural punctuation, high bytes and zero bytes; it does not rely on file extensions, locale, a full-file pre-scan or external metadata. Six separate adaptive mixer banks learn different predictor weights for general/binary, prose, numeric, structured-text, high-byte-heavy and high-entropy/likely precompressed regions. This increases the v11 model ensemble to thirteen predictors. The classifier is heuristic and does not claim exact MIME/file-format recognition; its effectiveness must be evaluated on disclosed real-world corpora. v1-v10 decoders remain separate and unchanged.

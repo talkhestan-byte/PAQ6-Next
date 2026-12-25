@@ -15,7 +15,7 @@ public:
     [[nodiscard]] static std::vector<std::uint8_t>
     compress(std::span<const std::uint8_t> input);
 
-    // Streaming v9 compression. The output stream must support seekp so the
+    // Streaming compression writes the current P6NX version. The output stream must support seekp so the
     // fixed P6NX header can be finalized after the payload and CRC are known.
     static void compress(std::istream& input, std::iostream& output,
                          ProgressCallback progress = {});
@@ -25,7 +25,7 @@ public:
     decompress(std::span<const std::uint8_t> archive,
                std::uint64_t max_output_size = 1ull << 30u);
 
-    // Streaming extraction supports every existing P6NX version (v1-v9).
+    // Streaming extraction supports every existing P6NX version (v1-v11).
     static void decompress(std::istream& input, std::ostream& output,
                            std::uint64_t max_output_size = 1ull << 30u,
                            ProgressCallback progress = {});
