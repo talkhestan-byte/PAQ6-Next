@@ -42,6 +42,10 @@ int main() {
     if (!round_trip(random_data, "deterministic random data")) return 1;
 
     auto packed = paq6next::Archive::compress(repeated);
+    if (packed[4] != 2u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 2.\\n";
+        return 1;
+    }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
             std::span<const std::uint8_t>{packed}.first(10u)); }, "truncated header")) return 1;
 
@@ -51,7 +55,7 @@ int main() {
                     "invalid signature")) return 1;
 
     auto bad_version = packed;
-    bad_version[4] = 2u;
+    bad_version[4] = 99u;
     if (!must_throw([&] { (void)paq6next::Archive::decompress(bad_version); },
                     "unsupported version")) return 1;
 
