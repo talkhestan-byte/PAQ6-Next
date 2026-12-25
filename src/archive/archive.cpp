@@ -9,6 +9,7 @@
 #include "paq6next/second_order_byte_context_model.hpp"
 #include "paq6next/logistic_gradient_mixer.hpp"
 #include "paq6next/long_range_match_model.hpp"
+#include "paq6next/fourth_order_byte_context_model.hpp"
 
 #include <array>
 #include <limits>
@@ -20,7 +21,7 @@ constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
 constexpr std::uint16_t LegacyFormatVersion = 1u;
 constexpr std::uint16_t PreviousFormatVersion = 3u;
 constexpr std::uint16_t SseFormatVersion = 3u;
-constexpr std::uint16_t FormatVersion = 5u;
+constexpr std::uint16_t FormatVersion = 6u;
 constexpr std::size_t HeaderSize = 28u;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -65,18 +66,20 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
     ByteContextModel context_model;
     SecondOrderByteContextModel second_order_model;
     RunLengthModel run_model;
-    LogisticGradientMixer<5> mixer;
+    LogisticGradientMixer<6> mixer;
     LongRangeMatchModel match_model;
+    FourthOrderByteContextModel fourth_order_model;
     SecondarySymbolEstimator sse;
     for (const auto byte : input) {
         for (int i = 7; i >= 0; --i) {
             const bool bit = ((byte >> i) & 1u) != 0u;
-            const std::array<std::uint16_t, 5> predictions{
+            const std::array<std::uint16_t, 6> predictions{
                 global_model.probability_zero(),
                 context_model.probability_zero(),
                 second_order_model.probability_zero(),
                 run_model.probability_zero(),
-                match_model.probability_zero(static_cast<unsigned>(7 - i))
+                match_model.probability_zero(static_cast<unsigned>(7 - i)),
+                fourth_order_model.probability_zero(static_cast<unsigned>(7 - i))
             };
             const auto mixed_p = mixer.mix(predictions);
             const auto context = static_cast<std::size_t>(7 - i);
@@ -89,6 +92,7 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
             second_order_model.update(bit);
             run_model.update(bit);
             match_model.update(bit);
+            fourth_order_model.update(bit);
         }
     }
 }
@@ -124,7 +128,7 @@ std::vector<std::uint8_t> Archive::decompress(
         if (archive[i] != Magic[i])
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
-    if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != FormatVersion)
+    if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != 4u && archive_version != 5u && archive_version != FormatVersion)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -230,7 +234,7 @@ std::vector<std::uint8_t> Archive::decompress(
             }
             output.push_back(byte);
         }
-    } else {
+    } else if (archive_version == 5u) {
         // P6NX v5 adds a hashed long-range match predictor to the v4 ensemble.
         AdaptiveBitModel global_model;
         ByteContextModel context_model;
@@ -259,6 +263,43 @@ std::vector<std::uint8_t> Archive::decompress(
                 second_order_model.update(bit);
                 run_model.update(bit);
                 match_model.update(bit);
+                byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
+            }
+            output.push_back(byte);
+        }
+    }
+    } else {
+        // P6NX v6 adds a hashed fourth-order byte-context predictor to v5.
+        AdaptiveBitModel global_model;
+        ByteContextModel context_model;
+        SecondOrderByteContextModel second_order_model;
+        RunLengthModel run_model;
+        LongRangeMatchModel match_model;
+        FourthOrderByteContextModel fourth_order_model;
+        LogisticGradientMixer<6> mixer;
+        SecondarySymbolEstimator sse;
+        for (std::uint64_t i = 0; i < original_size; ++i) {
+            std::uint8_t byte = 0u;
+            for (unsigned bit_index = 0; bit_index < 8u; ++bit_index) {
+                const std::array<std::uint16_t, 6> predictions{
+                    global_model.probability_zero(),
+                    context_model.probability_zero(),
+                    second_order_model.probability_zero(),
+                    run_model.probability_zero(),
+                    match_model.probability_zero(bit_index),
+                    fourth_order_model.probability_zero(bit_index)
+                };
+                const auto mixed_p = mixer.mix(predictions);
+                const auto final_p = sse.estimate(mixed_p, bit_index);
+                const bool bit = decoder.decode_bit(final_p);
+                sse.update(mixed_p, bit_index, bit);
+                mixer.update(predictions, bit);
+                global_model.update(bit);
+                context_model.update(bit);
+                second_order_model.update(bit);
+                run_model.update(bit);
+                match_model.update(bit);
+                fourth_order_model.update(bit);
                 byte = static_cast<std::uint8_t>((byte << 1u) | (bit ? 1u : 0u));
             }
             output.push_back(byte);
