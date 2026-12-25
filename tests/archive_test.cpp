@@ -10,6 +10,7 @@
 #include "paq6next/long_range_match_model.hpp"
 #include "paq6next/fourth_order_byte_context_model.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <iostream>
 #include <random>
