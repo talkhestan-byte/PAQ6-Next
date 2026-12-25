@@ -230,7 +230,6 @@ std::vector<std::uint8_t> Archive::decompress(
             }
             output.push_back(byte);
         }
-    }
     } else {
         // P6NX v5 adds a hashed long-range match predictor to the v4 ensemble.
         AdaptiveBitModel global_model;
