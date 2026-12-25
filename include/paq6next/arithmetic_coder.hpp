@@ -1,12 +1,14 @@
 #pragma once
 #include <cstdint>
 #include <span>
+#include <cstddef>
 #include <vector>
 namespace paq6next {
 // p_zero is a fixed-point probability in [1, 65535] / 65536.
 // Encoder and decoder must receive the same probability for every bit.
 class ArithmeticEncoder final {
 public:
+    void reserve(std::size_t expected_payload_bytes) { bytes_.reserve(expected_payload_bytes); }
     void encode_bit(bool bit, std::uint16_t p_zero);
     [[nodiscard]] std::vector<std::uint8_t> finish();
 private:
