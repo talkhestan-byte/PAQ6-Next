@@ -98,7 +98,7 @@ void encode_payload(std::span<const std::uint8_t> input, ArithmeticEncoder& enco
             const auto final_p = sse.estimate(mixed_p, context);
             encoder.encode_bit(bit, final_p);
             sse.update(mixed_p, context, bit);
-            mixer.update(predictions, bit);
+            mixer.update(predictions, bit, mixed_p);
             global_model.update(bit);
             context_model.update(bit);
             second_order_model.update(bit);
@@ -239,7 +239,7 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto final_p = sse.estimate(mixed_p, bit_index);
                 const bool bit = decoder.decode_bit(final_p);
                 sse.update(mixed_p, bit_index, bit);
-                mixer.update(predictions, bit);
+                mixer.update(predictions, bit, mixed_p);
                 global_model.update(bit);
                 context_model.update(bit);
                 second_order_model.update(bit);
@@ -271,7 +271,7 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto final_p = sse.estimate(mixed_p, bit_index);
                 const bool bit = decoder.decode_bit(final_p);
                 sse.update(mixed_p, bit_index, bit);
-                mixer.update(predictions, bit);
+                mixer.update(predictions, bit, mixed_p);
                 global_model.update(bit);
                 context_model.update(bit);
                 second_order_model.update(bit);
@@ -306,7 +306,7 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto final_p = sse.estimate(mixed_p, bit_index);
                 const bool bit = decoder.decode_bit(final_p);
                 sse.update(mixed_p, bit_index, bit);
-                mixer.update(predictions, bit);
+                mixer.update(predictions, bit, mixed_p);
                 global_model.update(bit);
                 context_model.update(bit);
                 second_order_model.update(bit);
@@ -344,7 +344,7 @@ std::vector<std::uint8_t> Archive::decompress(
                 const auto final_p = sse.estimate(mixed_p, bit_index);
                 const bool bit = decoder.decode_bit(final_p);
                 sse.update(mixed_p, bit_index, bit);
-                mixer.update(predictions, bit);
+                mixer.update(predictions, bit, mixed_p);
                 global_model.update(bit);
                 context_model.update(bit);
                 second_order_model.update(bit);
