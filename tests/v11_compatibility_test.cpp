@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <iostream>
+#include <sstream>
 #include <vector>
 
 namespace {
