@@ -21,6 +21,10 @@ public:
     [[nodiscard]] static std::vector<std::uint8_t>
     decompress(std::span<const std::uint8_t> archive,
                std::uint64_t max_output_size = 1ull << 30u);
+
+    // Streaming extraction supports every existing P6NX version (v1-v7).
+    static void decompress(std::istream& input, std::ostream& output,
+                           std::uint64_t max_output_size = 1ull << 30u);
 };
 
 } // namespace paq6next
