@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace paq6next {
 
@@ -13,7 +14,7 @@ namespace paq6next {
 // an arithmetic-coded P6NX stream.
 class MatchContinuationModel final {
 public:
-    MatchContinuationModel() noexcept { context_key_ = key(); }
+    MatchContinuationModel() : table_(TableSize) { context_key_ = key(); }
 
     [[nodiscard]] std::uint16_t probability_zero(unsigned bit) const noexcept {
         if (!candidate_valid_ || confidence_ == 0u) return 32768u;
@@ -99,7 +100,7 @@ private:
     }
 
     std::array<std::uint8_t, HistorySize> history_{};
-    std::array<Entry, TableSize> table_{};
+    std::vector<Entry> table_;
     std::size_t context_key_{0u};
     std::uint64_t position_{0u};
     std::uint8_t current_{0u};
