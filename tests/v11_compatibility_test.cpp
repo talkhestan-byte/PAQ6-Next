@@ -105,6 +105,18 @@ int main() {
         return 1;
     }
 
+    const std::string legacy_bytes(reinterpret_cast<const char*>(legacy_v10.data()),
+                                   legacy_v10.size());
+    std::istringstream legacy_input(legacy_bytes, std::ios::in | std::ios::binary);
+    std::ostringstream legacy_output(std::ios::out | std::ios::binary);
+    paq6next::Archive::decompress(legacy_input, legacy_output);
+    const auto streamed_legacy = legacy_output.str();
+    const std::vector<std::uint8_t> streamed_restored(streamed_legacy.begin(), streamed_legacy.end());
+    if (streamed_restored != source) {
+        std::cerr << "Streaming P6NX v10 backward compatibility failed.\n";
+        return 1;
+    }
+
     const auto current = paq6next::Archive::compress(source);
     if (current.size() < 6u || current[4] != 11u || current[5] != 0u) {
         std::cerr << "New archives must use P6NX v11.\n";
