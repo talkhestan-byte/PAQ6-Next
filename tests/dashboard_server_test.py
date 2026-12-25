@@ -12,6 +12,12 @@ class DashboardServerTests(unittest.TestCase):
         self.assertEqual(module.safe_name("...", "fallback.bin"), "fallback.bin")
     def test_dashboard_exists(self):
         self.assertTrue((ROOT / "web" / "dashboard.html").is_file())
+    def test_dashboard_batch_controls_exist(self):
+        html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
+        self.assertIn("webkitdirectory", html)
+        self.assertIn("multiple", html)
+        self.assertIn("processBatch", html)
+        self.assertIn("توقف صف", html)
     def test_history_is_persisted_in_sqlite(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:
