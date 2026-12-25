@@ -41,7 +41,7 @@ public:
         if (position_ >= 3u) {
             auto& entry = table_[context_key_];
             if (entry.valid) {
-                const auto source = static_cast<std::uint32_t>(entry.context_start + 3u);
+                const auto source = entry.context_start + 3u;
                 const auto distance = static_cast<std::uint32_t>(position_ - source);
                 if (distance != 0u && distance <= HistorySize) {
                     candidate_byte_ = history_[source & HistoryMask];
@@ -61,7 +61,7 @@ public:
                 candidate_valid_ = false;
                 confidence_ = 0u;
             }
-            entry.context_start = static_cast<std::uint32_t>(position_ - 3u);
+            entry.context_start = position_ - 3u;
             entry.successor = actual;
             entry.valid = true;
             if (entry.confidence == 0u) entry.confidence = 1u;
@@ -82,7 +82,7 @@ private:
     static constexpr std::size_t HistoryMask = HistorySize - 1u;
     static constexpr std::size_t TableSize = 1u << 16u;
     struct Entry {
-        std::uint32_t context_start{0u};
+        std::uint64_t context_start{0u};
         std::uint8_t successor{0u};
         std::uint8_t confidence{0u};
         bool valid{false};
