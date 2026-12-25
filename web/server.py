@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local web dashboard bridge for the PAQ6-Next streaming CLI."""
 from __future__ import annotations
-import argparse, json, os, re, shutil, subprocess, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
@@ -90,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
                 with tempfile.TemporaryDirectory(prefix="paq6next-bench-") as td:
                     out=Path(td)/"results"
                     script=ROOT/"benchmarks"/"benchmark_suite.py"
-                    run=subprocess.run([os.environ.get("PYTHON","python"),str(script),"--exe",str(exe),
+                    run=subprocess.run([sys.executable,str(script),"--exe",str(exe),
                                         "--size-mib",str(size),"--output-dir",str(out)],
                                        cwd=ROOT,capture_output=True,text=True,timeout=24*60*60)
                     if run.returncode: raise RuntimeError((run.stderr or run.stdout or "Benchmark ناموفق بود").strip()[-3000:])
