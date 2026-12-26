@@ -1,6 +1,6 @@
 # PAQ6-Next X — Architecture RFC
 
-Status: design baseline; no new archive format is enabled by this document.
+Status: experimental implementation in progress; P6NX v13 is wired on this branch and awaits CI/runtime validation.
 
 ## Objectives
 
@@ -9,7 +9,7 @@ Build a new experimental compression generation evaluated against P6NX v12 and e
 ## Non-negotiable compatibility rules
 
 - Keep existing v1-v12 decoder paths unchanged.
-- Keep the v12 writer as a reproducible baseline.
+- Preserve the v12 encoder state and decoder semantics as a compatibility baseline; new writes use v13.
 - Develop X behind a separate experimental path and archive version. Never silently change v12 bitstream semantics.
 - Encoder and decoder must make identical deterministic state transitions. No floating-point, nondeterministic threading, wall-clock inputs, or platform-dependent behavior in the coding path.
 - Promote a model only after round-trip, corruption, determinism, memory, and corpus benchmarks pass.
