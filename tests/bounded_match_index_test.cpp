@@ -27,7 +27,7 @@ int main() {
     // checked against the bytes in the bounded history window.
     const std::uint8_t different[] = {'Q','R','S'};
     paq6next::BoundedMatchIndex collision_check;
-    for (const auto byte : different) collision_check.observe(byte);
+    for (const auto byte : different) (void)collision_check.observe(byte);
     const auto fresh = collision_check.observe('!');
     if (fresh.count != 0u) {
         std::cerr << "Unrelated byte sequences produced a false match.\n";
@@ -39,7 +39,7 @@ int main() {
     for (const auto byte : {'A','B','C','A','B','C'}) {
         const auto candidates = overlap_check.observe(static_cast<std::uint8_t>(byte));
         if (overlap_check.bytes_seen() == 6u && candidates.count != 0u) {
-            std::cerr << "Overlapping successor was incorrectly accepted.\\n";
+            std::cerr << "Overlapping successor was incorrectly accepted.\n";
             return 1;
         }
     }
