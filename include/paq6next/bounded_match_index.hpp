@@ -41,6 +41,10 @@ public:
             if (distance > WindowSize - 3u || distance > std::numeric_limits<std::uint32_t>::max()) continue;
             if (key_at(candidate) != key) continue;
             const auto successor = candidate + 3u;
+            // The successor must be strictly before the current key. Otherwise
+            // it belongs to the bytes already observed for this key, not to a
+            // prior occurrence's next symbol and is not a valid prediction.
+            if (successor >= start) continue;
             result.distances[result.count] = static_cast<std::uint32_t>(distance);
             result.next_bytes[result.count] = history_[static_cast<std::size_t>(successor & WindowMask)];
             ++result.count;
