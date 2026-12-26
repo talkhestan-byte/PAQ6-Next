@@ -11,6 +11,8 @@ namespace {
 struct OutputStream { ISeqOutStream vt{}; std::vector<std::uint8_t>* bytes{}; };
 size_t write_output(ISeqOutStreamPtr stream, const void* data, size_t size) {
     auto* self = reinterpret_cast<OutputStream*>(const_cast<ISeqOutStream*>(stream));
+    if (size == 0) return 0;
+    if (!data || !self || !self->bytes) return 0;
     try {
         const auto* p = static_cast<const std::uint8_t*>(data);
         self->bytes->insert(self->bytes->end(), p, p + size);
@@ -40,8 +42,10 @@ Encoded encode(std::span<const std::uint8_t> input, int level,
     Encoded result; result.properties = Lzma2Enc_WriteProperties(enc);
     OutputStream out; out.vt.Write = write_output; out.bytes = &result.bytes;
     size_t unused = 0;
+    static const std::uint8_t empty_input = 0;
+    const auto* input_data = input.empty() ? &empty_input : input.data();
     check(Lzma2Enc_Encode2(enc, &out.vt, nullptr, &unused, nullptr,
-                           input.data(), input.size(), nullptr), "encoding");
+                           input_data, input.size(), nullptr), "encoding");
     return result;
 }
 std::vector<std::uint8_t> decode(std::uint8_t properties,
@@ -54,7 +58,10 @@ std::vector<std::uint8_t> decode(std::uint8_t properties,
     std::vector<std::uint8_t> output(static_cast<size_t>(expected_size));
     SizeT out_size = output.size(), in_size = input.size();
     ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
-    check(Lzma2Decode(output.data(), &out_size, input.data(), &in_size, properties,
+    static std::uint8_t empty_buffer = 0;
+    auto* output_data = output.empty() ? &empty_buffer : output.data();
+    const auto* input_data = input.empty() ? &empty_buffer : input.data();
+    check(Lzma2Decode(output_data, &out_size, input_data, &in_size, properties,
                       LZMA_FINISH_END, &status, &g_Alloc), "decoding");
     if (out_size != output.size() || in_size != input.size() ||
         status != LZMA_STATUS_FINISHED_WITH_MARK)
