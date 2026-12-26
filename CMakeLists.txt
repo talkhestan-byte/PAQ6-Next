@@ -34,6 +34,7 @@ target_include_directories(paq6next_lzma2 PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(paq6next_lzma2 PUBLIC cxx_std_20)
 target_link_libraries(paq6next_lzma2 PRIVATE paq6next_lzma2_sdk)
+target_link_libraries(paq6next_core PRIVATE paq6next_lzma2)
 
 add_executable(paq6next src/cli/main.cpp)
 target_link_libraries(paq6next PRIVATE paq6next_core)
