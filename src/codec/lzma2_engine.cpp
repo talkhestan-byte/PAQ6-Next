@@ -10,7 +10,7 @@ namespace paq6next::lzma2 {
 namespace {
 struct OutputStream { ISeqOutStream vt{}; std::vector<std::uint8_t>* bytes{}; };
 size_t write_output(ISeqOutStreamPtr stream, const void* data, size_t size) {
-    auto* self = reinterpret_cast<OutputStream*>(stream);
+    auto* self = reinterpret_cast<OutputStream*>(const_cast<ISeqOutStream*>(stream));
     try {
         const auto* p = static_cast<const std::uint8_t*>(data);
         self->bytes->insert(self->bytes->end(), p, p + size);
