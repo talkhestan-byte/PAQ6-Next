@@ -21,8 +21,8 @@ int main() {
         if (paq6next::Archive::decompress(archive) != source)
             throw std::runtime_error("P6NX v14 in-memory round trip failed");
         const std::string packed(reinterpret_cast<const char*>(archive.data()), archive.size());
-        std::istringstream input(packed, std::ios::binary);
-        std::ostringstream output(std::ios::binary);
+        std::istringstream input(packed, std::ios::in | std::ios::binary);
+        std::ostringstream output(std::ios::out | std::ios::binary);
         paq6next::Archive::decompress(input, output);
         const auto restored = output.str();
         if (restored.size() != source.size() ||
