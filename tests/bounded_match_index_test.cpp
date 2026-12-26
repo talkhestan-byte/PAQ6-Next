@@ -33,5 +33,16 @@ int main() {
         std::cerr << "Unrelated byte sequences produced a false match.\n";
         return 1;
     }
+    // A prior key whose successor overlaps the current three-byte key
+    // must not be used as a next-symbol prediction.
+    paq6next::BoundedMatchIndex overlap_check;
+    for (const auto byte : {'A','B','C','A','B','C'}) {
+        const auto candidates = overlap_check.observe(static_cast<std::uint8_t>(byte));
+        if (overlap_check.bytes_seen() == 6u && candidates.count != 0u) {
+            std::cerr << "Overlapping successor was incorrectly accepted.\\n";
+            return 1;
+        }
+    }
+
     return 0;
 }
