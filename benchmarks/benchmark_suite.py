@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reproducible, file-based PAQ6-Next benchmark suite (standard library only)."""
 from __future__ import annotations
-import argparse, csv, gzip, json, math, random, shutil, subprocess, sys, time, zipfile
+import argparse, csv, gzip, json, math, os, random, shutil, subprocess, sys, time, zipfile
 from pathlib import Path
 
 def make_datasets(root: Path, size: int):
@@ -83,6 +83,33 @@ def seven_zip_case(exe, source, work):
         raise RuntimeError("7-Zip round-trip mismatch: " + source.name)
     return packed.stat().st_size, enc, dec
 
+
+def winrar_case(exe, source, work):
+    packed, out_dir = work / "test.rar", work / "rar-out"
+    out_dir.mkdir(exist_ok=True)
+    enc = timed(lambda: subprocess.run(
+        [exe, "a", "-ma5", "-m5", "-ep1", "-idq", str(packed), source.name],
+        check=True, cwd=source.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    dec = timed(lambda: subprocess.run(
+        [exe, "x", "-o+", "-idq", str(packed), str(out_dir) + os.sep],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    restored = out_dir / source.name
+    if not restored.is_file() or restored.read_bytes() != source.read_bytes():
+        raise RuntimeError("WinRAR round-trip mismatch: " + source.name)
+    return packed.stat().st_size, enc, dec
+
+def find_winrar():
+    candidates = [shutil.which("rar"), shutil.which("WinRAR")]
+    if sys.platform == "win32":
+        candidates += [
+            str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "WinRAR" / "Rar.exe"),
+            str(Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "WinRAR" / "Rar.exe"),
+        ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(Path(candidate).resolve())
+    return None
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", required=True, help="Path to paq6next executable")
@@ -101,6 +128,7 @@ def main():
     data_dir.mkdir(parents=True, exist_ok=True)
     datasets = make_datasets(data_dir, size)
     seven_zip = shutil.which("7z") or shutil.which("7zz")
+    winrar = find_winrar()
     rows = []
     for name, source in datasets:
         work = out / ("work-" + name)
@@ -112,6 +140,8 @@ def main():
         ]
         if seven_zip:
             methods.append(("7-Zip-9", lambda: seven_zip_case(seven_zip, source, work)))
+        if winrar:
+            methods.append(("WinRAR-RAR5-m5", lambda: winrar_case(winrar, source, work)))
         for method, run in methods:
             packed, enc_ms, dec_ms = run()
             original = source.stat().st_size
@@ -143,14 +173,16 @@ def main():
         })
     (out / "summary.json").write_text(json.dumps({
         "notice": "Synthetic deterministic corpus; not a representative real-world file distribution.",
-        "dataset_size_bytes": size, "seven_zip_available": bool(seven_zip), "summary": summaries,
+        "dataset_size_bytes": size, "seven_zip_available": bool(seven_zip),
+        "winrar_available": bool(winrar), "winrar_executable": winrar, "summary": summaries,
     }, indent=2), encoding="utf-8")
     lines = [
         "# PAQ6-Next benchmark report", "",
         f"- Synthetic dataset size: {size:,} bytes each",
         "- Every reported row passed byte-for-byte round-trip verification.",
         "- Synthetic results are not a representative real-world average.",
-        f"- 7-Zip available: {'yes' if seven_zip else 'no (skipped)'}", "",
+        f"- 7-Zip available: {'yes' if seven_zip else 'no (skipped)'}",
+        f"- WinRAR RAR5 available: {'yes' if winrar else 'no (skipped)'}", "",
         "| Method | Datasets | Simple average saved | Weighted saved | Input bytes | Archive bytes |",
         "|---|---:|---:|---:|---:|---:|",
     ]
