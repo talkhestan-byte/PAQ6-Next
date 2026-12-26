@@ -654,15 +654,15 @@ std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input,
     if (codec == ArchiveCodec::Paq6Next) return compress(input);
     if (codec != ArchiveCodec::Lzma2) throw std::invalid_argument("Unsupported P6NX codec");
     const auto packed = lzma2::encode(input);
-    if (packed.bytes.size() > std::vector<std::uint8_t>{}.max_size() - HeaderSize)
+    if (packed.bytes.size() >= std::vector<std::uint8_t>{}.max_size() - HeaderSize)
         throw std::length_error("LZMA2 payload is too large for the P6NX container");
     std::vector<std::uint8_t> result;
-    result.reserve(HeaderSize + packed.bytes.size());
+    result.reserve(HeaderSize + 1u + packed.bytes.size());
     result.insert(result.end(), Magic.begin(), Magic.end());
     append_u16(result, 14u);
     append_u16(result, 1u);
     append_u64(result, static_cast<std::uint64_t>(input.size()));
-    append_u64(result, static_cast<std::uint64_t>(packed.bytes.size()));
+    append_u64(result, static_cast<std::uint64_t>(packed.bytes.size()) + 1u);
     append_u32(result, crc32(input));
     result.push_back(packed.properties); // LZMA2 dictionary property byte precedes the raw stream.
     result.insert(result.end(), packed.bytes.begin(), packed.bytes.end());
