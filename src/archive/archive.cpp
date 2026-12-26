@@ -660,10 +660,11 @@ std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input,
     result.reserve(HeaderSize + packed.bytes.size());
     result.insert(result.end(), Magic.begin(), Magic.end());
     append_u16(result, 14u);
-    append_u16(result, static_cast<std::uint16_t>(1u | (packed.properties << 8u)));
+    append_u16(result, 1u);
     append_u64(result, static_cast<std::uint64_t>(input.size()));
     append_u64(result, static_cast<std::uint64_t>(packed.bytes.size()));
     append_u32(result, crc32(input));
+    result.push_back(packed.properties); // LZMA2 dictionary property byte precedes the raw stream.
     result.insert(result.end(), packed.bytes.begin(), packed.bytes.end());
     return result;
 }
@@ -760,7 +761,7 @@ void Archive::decompress(std::istream& input, std::ostream& output,
         archive_version != 5u && archive_version != 6u &&
         archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != 12u && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
-    if (read_u16(header_span, 6u) != 0u)
+    if (archive_version != 14u && read_u16(header_span, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
 
     const auto original_size = read_u64(header_span, 8u);
@@ -768,7 +769,7 @@ void Archive::decompress(std::istream& input, std::ostream& output,
     const auto expected_crc = read_u32(header_span, 24u);
     if (archive_version == 14u) {
         const auto flags = read_u16(header_span, 6u);
-        if ((flags & 0x00FFu) != 1u || (flags & 0x00FEu) != 0u)
+        if ((flags & 0x001Fu) != 1u || (flags & 0xFFE0u) != 0u)
             throw std::runtime_error("Unsupported P6NX v14 codec flags");
         if (original_size > max_output_size ||
             payload_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
@@ -779,8 +780,9 @@ void Archive::decompress(std::istream& input, std::ostream& output,
             throw std::runtime_error("Truncated P6NX v14 LZMA2 payload");
         if (input.peek() != std::char_traits<char>::eof())
             throw std::runtime_error("P6NX archive contains trailing data");
-        const auto restored = lzma2::decode(static_cast<std::uint8_t>(flags >> 8u),
-            packed, original_size, max_output_size);
+        if (packed.empty()) throw std::runtime_error("Missing LZMA2 properties byte");
+        const auto restored = lzma2::decode(packed[0],
+            std::span<const std::uint8_t>(packed).subspan(1u), original_size, max_output_size);
         if (crc32(restored) != expected_crc)
             throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
         output.write(reinterpret_cast<const char*>(restored.data()),
@@ -840,7 +842,7 @@ std::vector<std::uint8_t> Archive::decompress(
     if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != 4u && archive_version != 5u && archive_version != 6u &&
         archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != FormatVersion && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
-    if (read_u16(archive, 6u) != 0u)
+    if (archive_version != 14u && read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
 
     const auto original_size = read_u64(archive, 8u);
@@ -855,8 +857,9 @@ std::vector<std::uint8_t> Archive::decompress(
             throw std::length_error("P6NX output exceeds the configured size limit");
         if (payload_size != static_cast<std::uint64_t>(archive.size() - HeaderSize))
             throw std::runtime_error("P6NX payload size mismatch");
-        const auto restored = lzma2::decode(static_cast<std::uint8_t>(flags >> 8u),
-            archive.subspan(HeaderSize), original_size, max_output_size);
+        const auto payload = archive.subspan(HeaderSize);
+        if (payload.empty()) throw std::runtime_error("Missing LZMA2 properties byte");
+        const auto restored = lzma2::decode(payload[0], payload.subspan(1u), original_size, max_output_size);
         if (crc32(restored) != expected_crc)
             throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
         return restored;
