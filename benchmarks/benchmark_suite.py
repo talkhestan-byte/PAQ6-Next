@@ -99,7 +99,7 @@ def winrar_case(exe, source, work):
     return packed.stat().st_size, enc, dec
 
 def find_winrar():
-    candidates = [shutil.which("rar"), shutil.which("WinRAR")]
+    candidates = [shutil.which("rar")]
     if sys.platform == "win32":
         candidates += [
             str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "WinRAR" / "Rar.exe"),
