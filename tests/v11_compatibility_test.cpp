@@ -159,12 +159,12 @@ int main() {
     }
 
     const auto current = paq6next::Archive::compress(source);
-    if (current.size() < 6u || current[4] != 12u || current[5] != 0u) {
-        std::cerr << "New archives must use P6NX v12.\n";
+    if (current.size() < 6u || current[4] != 13u || current[5] != 0u) {
+        std::cerr << "New archives must use P6NX v13.\n";
         return 1;
     }
     if (paq6next::Archive::decompress(current) != source) {
-        std::cerr << "P6NX v12 round-trip failed.\n";
+        std::cerr << "P6NX v13 round-trip failed.\n";
         return 1;
     }
     return 0;
