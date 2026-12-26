@@ -235,7 +235,11 @@ int main() {
         std::cerr << "New archives must use P6NX v13.\n";
         return 1;
     }
-    if (paq6next::Archive::compress(source) != current) {\n        std::cerr << "P6NX v13 output is not deterministic.\\n";\n        return 1;\n    }\n    if (paq6next::Archive::decompress(current) != source) {
+    if (paq6next::Archive::compress(source) != current) {
+        std::cerr << "P6NX v13 output is not deterministic.\\n";
+        return 1;
+    }
+    if (paq6next::Archive::decompress(current) != source) {
         std::cerr << "P6NX v13 round-trip failed.\n";
         return 1;
     }
