@@ -14,11 +14,11 @@ int main() {
     const std::uint8_t data[] = {'A','B','C','x','A','B','C','y','A','B','C'};
     paq6next::BoundedMatchIndex::Candidates last{};
     for (const auto byte : data) last = index.observe(byte);
-    if (last.count == 0u || last.distances[0] != 4u) {
+    if (last.count == 0u || last.distances[0] != 4u || last.next_bytes[0] != 'y') {
         std::cerr << "Nearest exact three-byte occurrence was not found.\n";
         return 1;
     }
-    if (last.count < 2u || last.distances[1] != 8u) {
+    if (last.count < 2u || last.distances[1] != 8u || last.next_bytes[1] != 'x') {
         std::cerr << "Older exact occurrence was not retained in deterministic order.\n";
         return 1;
     }
