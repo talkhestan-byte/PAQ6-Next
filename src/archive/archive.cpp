@@ -1,4 +1,5 @@
 #include "paq6next/archive.hpp"
+#include "paq6next/lzma2_engine.hpp"
 
 #include "paq6next/adaptive_bit_model.hpp"
 #include "paq6next/adaptive_probability_mixer.hpp"
@@ -649,6 +650,24 @@ void decode_payload(std::uint16_t archive_version, std::uint64_t original_size,
 }
 } // namespace
 
+std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input, ArchiveCodec codec) {
+    if (codec == ArchiveCodec::Paq6Next) return compress(input);
+    if (codec != ArchiveCodec::Lzma2) throw std::invalid_argument("Unsupported P6NX codec");
+    const auto packed = lzma2::encode(input);
+    if (packed.bytes.size() > std::vector<std::uint8_t>{}.max_size() - HeaderSize)
+        throw std::length_error("LZMA2 payload is too large for the P6NX container");
+    std::vector<std::uint8_t> result;
+    result.reserve(HeaderSize + packed.bytes.size());
+    result.insert(result.end(), Magic.begin(), Magic.end());
+    append_u16(result, 14u);
+    append_u16(result, static_cast<std::uint16_t>(1u | (packed.properties << 8u)));
+    append_u64(result, static_cast<std::uint64_t>(input.size()));
+    append_u64(result, static_cast<std::uint64_t>(packed.bytes.size()));
+    append_u32(result, crc32(input));
+    result.insert(result.end(), packed.bytes.begin(), packed.bytes.end());
+    return result;
+}
+
 std::vector<std::uint8_t> Archive::compress(std::span<const std::uint8_t> input) {
     ArithmeticEncoder encoder;
     encoder.reserve(input.size());
@@ -739,7 +758,7 @@ void Archive::decompress(std::istream& input, std::ostream& output,
     if (archive_version != LegacyFormatVersion && archive_version != 2u &&
         archive_version != PreviousFormatVersion && archive_version != 4u &&
         archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != 12u)
+        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != 12u && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(header_span, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -747,6 +766,30 @@ void Archive::decompress(std::istream& input, std::ostream& output,
     const auto original_size = read_u64(header_span, 8u);
     const auto payload_size = read_u64(header_span, 16u);
     const auto expected_crc = read_u32(header_span, 24u);
+    if (archive_version == 14u) {
+        const auto flags = read_u16(header_span, 6u);
+        if ((flags & 0x00FFu) != 1u || (flags & 0x00FEu) != 0u)
+            throw std::runtime_error("Unsupported P6NX v14 codec flags");
+        if (original_size > max_output_size ||
+            payload_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+            throw std::length_error("P6NX v14 stream exceeds configured limits");
+        std::vector<std::uint8_t> packed(static_cast<std::size_t>(payload_size));
+        input.read(reinterpret_cast<char*>(packed.data()), static_cast<std::streamsize>(packed.size()));
+        if (input.gcount() != static_cast<std::streamsize>(packed.size()))
+            throw std::runtime_error("Truncated P6NX v14 LZMA2 payload");
+        if (input.peek() != std::char_traits<char>::eof())
+            throw std::runtime_error("P6NX archive contains trailing data");
+        const auto restored = lzma2::decode(static_cast<std::uint8_t>(flags >> 8u),
+            packed, original_size, max_output_size);
+        if (crc32(restored) != expected_crc)
+            throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
+        output.write(reinterpret_cast<const char*>(restored.data()),
+                     static_cast<std::streamsize>(restored.size()));
+        output.flush();
+        if (!output) throw std::runtime_error("Failed while writing extracted data");
+        if (progress) progress(original_size, original_size);
+        return;
+    }
     if (original_size > max_output_size)
         throw std::length_error("P6NX output exceeds the configured size limit");
 
@@ -795,7 +838,7 @@ std::vector<std::uint8_t> Archive::decompress(
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
     if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != 4u && archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != FormatVersion)
+        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != FormatVersion && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
@@ -803,6 +846,21 @@ std::vector<std::uint8_t> Archive::decompress(
     const auto original_size = read_u64(archive, 8u);
     const auto payload_size = read_u64(archive, 16u);
     const auto expected_crc = read_u32(archive, 24u);
+    if (archive_version == 14u) {
+        const auto flags = read_u16(archive, 6u);
+        if ((flags & 0x00FFu) != 1u || (flags & 0x00FEu) != 0u)
+            throw std::runtime_error("Unsupported P6NX v14 codec flags");
+        if (original_size > max_output_size ||
+            original_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+            throw std::length_error("P6NX output exceeds the configured size limit");
+        if (payload_size != static_cast<std::uint64_t>(archive.size() - HeaderSize))
+            throw std::runtime_error("P6NX payload size mismatch");
+        const auto restored = lzma2::decode(static_cast<std::uint8_t>(flags >> 8u),
+            archive.subspan(HeaderSize), original_size, max_output_size);
+        if (crc32(restored) != expected_crc)
+            throw std::runtime_error("P6NX checksum mismatch: archive is damaged");
+        return restored;
+    }
     if (original_size > max_output_size ||
         original_size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
         throw std::length_error("P6NX output exceeds the configured size limit");
