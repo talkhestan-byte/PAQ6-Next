@@ -5,7 +5,7 @@ A cross-platform experimental predictive compressor inspired by the PAQ6/KGB arc
 **Initial target:** Windows 10 and Windows 11 (x64).  
 **Planned portability:** Linux, Android (NDK), and potentially iOS through the same platform-independent C++ core.
 
-> Status: experimental. The project creates and extracts its own P6NX v12 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
+> Status: experimental. The project creates and extracts its own P6NX v13 container. It is not compatible with PAQ6/KGB archives. Benchmark results are synthetic and must not be generalized to all files.
 
 ## Current capabilities
 
