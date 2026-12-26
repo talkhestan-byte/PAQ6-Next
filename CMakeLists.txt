@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(PAQ6Next VERSION 0.1.0 LANGUAGES CXX)
+project(PAQ6Next VERSION 0.1.0 LANGUAGES C CXX)
 option(PAQ6NEXT_BUILD_TESTS "Build PAQ6-Next tests" ON)
 add_library(paq6next_core
   src/core/version.cpp
@@ -13,10 +13,32 @@ if(MSVC)
 else()
   target_compile_options(paq6next_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# Official 7-Zip LZMA2 C SDK (pinned public-domain upstream subset).
+# Z7_ST keeps this first integration single-threaded and avoids the SDK MT layer.
+add_library(paq6next_lzma2_sdk STATIC
+  third_party/7zip-lzma-sdk/C/Alloc.c
+  third_party/7zip-lzma-sdk/C/CpuArch.c
+  third_party/7zip-lzma-sdk/C/LzFind.c
+  third_party/7zip-lzma-sdk/C/LzmaEnc.c
+  third_party/7zip-lzma-sdk/C/Lzma2Enc.c
+  third_party/7zip-lzma-sdk/C/LzmaDec.c
+  third_party/7zip-lzma-sdk/C/Lzma2Dec.c
+)
+target_include_directories(paq6next_lzma2_sdk PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/7zip-lzma-sdk/C)
+target_compile_definitions(paq6next_lzma2_sdk PRIVATE Z7_ST Z7_NO_LARGE_PAGES)
+
+add_library(paq6next_lzma2 src/codec/lzma2_engine.cpp)
+target_include_directories(paq6next_lzma2 PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_compile_features(paq6next_lzma2 PUBLIC cxx_std_20)
+target_link_libraries(paq6next_lzma2 PRIVATE paq6next_lzma2_sdk)
+
 add_executable(paq6next src/cli/main.cpp)
 target_link_libraries(paq6next PRIVATE paq6next_core)
 if(PAQ6NEXT_BUILD_TESTS)
-  enable_testing()
+  enable_testing()\n  add_executable(paq6next_lzma2_test tests/lzma2_engine_test.cpp)\n  target_link_libraries(paq6next_lzma2_test PRIVATE paq6next_lzma2)\n  add_test(NAME lzma2_sdk_round_trip COMMAND paq6next_lzma2_test)
   add_executable(paq6next_smoke_test tests/smoke_test.cpp)
   target_link_libraries(paq6next_smoke_test PRIVATE paq6next_core)
   add_test(NAME smoke COMMAND paq6next_smoke_test)
