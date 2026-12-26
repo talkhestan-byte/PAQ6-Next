@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace paq6next {
 
@@ -19,6 +20,7 @@ public:
 
     struct Candidates {
         std::array<std::uint32_t, CandidatesPerBucket> distances{};
+        std::array<std::uint8_t, CandidatesPerBucket> next_bytes{};
         std::uint8_t count{0u};
     };
 
@@ -36,9 +38,12 @@ public:
         for (const auto candidate : bucket) {
             if (candidate == InvalidPosition || candidate >= start) continue;
             const auto distance = start - candidate;
-            if (distance > WindowSize || distance > std::numeric_limits<std::uint32_t>::max()) continue;
+            if (distance > WindowSize - 3u || distance > std::numeric_limits<std::uint32_t>::max()) continue;
             if (key_at(candidate) != key) continue;
-            result.distances[result.count++] = static_cast<std::uint32_t>(distance);
+            const auto successor = candidate + 3u;
+            result.distances[result.count] = static_cast<std::uint32_t>(distance);
+            result.next_bytes[result.count] = history_[static_cast<std::size_t>(successor & WindowMask)];
+            ++result.count;
         }
 
         for (std::size_t i = CandidatesPerBucket - 1u; i > 0u; --i)
@@ -70,12 +75,12 @@ private:
         return static_cast<std::size_t>(key & (BucketCount - 1u));
     }
 
-    std::array<std::uint8_t, WindowSize> history_{};
-    std::array<Bucket, BucketCount> buckets_ = [] {
-        std::array<Bucket, BucketCount> value{};
-        for (auto& bucket : value) bucket.fill(InvalidPosition);
+    std::vector<std::uint8_t> history_ = std::vector<std::uint8_t>(WindowSize, 0u);
+    std::vector<Bucket> buckets_ = std::vector<Bucket>(BucketCount, [] {
+        Bucket value{};
+        value.fill(InvalidPosition);
         return value;
-    }();
+    }());
     std::uint64_t position_{0u};
 };
 
