@@ -485,8 +485,8 @@ int main() {
 
     auto packed = paq6next::Archive::compress(repeated);
     if (!stream_decode_matches(packed,repeated)) return 1;
-    if (packed[4] != 12u || packed[5] != 0u) {
-        std::cerr << "New archives must use P6NX format version 12.\n";
+    if (packed[4] != 13u || packed[5] != 0u) {
+        std::cerr << "New archives must use P6NX format version 13.\n";
         return 1;
     }
     if (!must_throw([&] { (void)paq6next::Archive::decompress(
