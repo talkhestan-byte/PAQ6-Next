@@ -36,7 +36,6 @@ constexpr std::array<std::uint8_t, 4> Magic{'P', '6', 'N', 'X'};
 constexpr std::uint16_t LegacyFormatVersion = 1u;
 constexpr std::uint16_t PreviousFormatVersion = 3u;
 constexpr std::uint16_t SseFormatVersion = 3u;
-constexpr std::uint16_t LegacyCurrentFormatVersion = 12u;
 constexpr std::uint16_t FormatVersion = 13u;
 constexpr std::size_t HeaderSize = 28u;
 
