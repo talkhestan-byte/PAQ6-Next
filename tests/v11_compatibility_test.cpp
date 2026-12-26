@@ -217,7 +217,7 @@ int main() {
 
     const auto legacy_v12 = make_v12_archive(source);
     if (paq6next::Archive::decompress(legacy_v12) != source) {
-        std::cerr << "P6NX v12 backward compatibility failed.\\n";
+        std::cerr << "P6NX v12 backward compatibility failed.\n";
         return 1;
     }
     const std::string legacy_v12_bytes(reinterpret_cast<const char*>(legacy_v12.data()),
@@ -226,7 +226,7 @@ int main() {
     std::ostringstream legacy_v12_output(std::ios::out | std::ios::binary);
     paq6next::Archive::decompress(legacy_v12_input, legacy_v12_output);
     if (legacy_v12_output.str() != std::string(source.begin(), source.end())) {
-        std::cerr << "Streaming P6NX v12 backward compatibility failed.\\n";
+        std::cerr << "Streaming P6NX v12 backward compatibility failed.\n";
         return 1;
     }
 
@@ -236,7 +236,7 @@ int main() {
         return 1;
     }
     if (paq6next::Archive::compress(source) != current) {
-        std::cerr << "P6NX v13 output is not deterministic.\\n";
+        std::cerr << "P6NX v13 output is not deterministic.\n";
         return 1;
     }
     if (paq6next::Archive::decompress(current) != source) {
