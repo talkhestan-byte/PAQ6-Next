@@ -49,33 +49,67 @@ def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
     return (name or fallback)[:180]
-def choose_internal_codec(source, source_name):
-    """Bounded automatic routing: PAQ for source/structured data; LZMA2 for
-    already-compressed or high-entropy binary data when the in-memory path is safe."""
-    size = source.stat().st_size
-    if size > 256 * 1024 * 1024:
-        return "paq"  # PAQ streaming path keeps peak memory bounded for large files.
-    compressed_exts = {
+def _sample_entropy(sample):
+    if not sample:
+        return 0.0
+    counts = [0] * 256
+    for value in sample:
+        counts[value] += 1
+    import math
+    length = len(sample)
+    return -sum((n / length) * math.log2(n / length) for n in counts if n)
+
+
+def _looks_precompressed(prefix, suffix):
+    signatures = (
+        b"PK\\x03\\x04", b"7z\\xbc\\xaf\\x27\\x1c", b"Rar!\\x1a\\x07",
+        b"\\x1f\\x8b", b"BZh", b"\\xfd7zXZ\\x00", b"\\x28\\xb5\\x2f\\xfd",
+        b"\\x04\\x22\\x4d\\x18", b"PAR1", b"SQLite format 3\\x00",
+        b"\\x89PNG\\r\\n\\x1a\\n", b"GIF87a", b"GIF89a", b"\\xff\\xd8\\xff",
+        b"RIFF"
+    )
+    if any(prefix.startswith(sig) for sig in signatures):
+        return True
+    # Extensions are a secondary hint only; unknown extensions are classified by content.
+    return suffix in {
         ".7z", ".zip", ".rar", ".gz", ".bz2", ".xz", ".zst", ".lz4",
         ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp3", ".mp4",
         ".mkv", ".avi", ".pdf", ".docx", ".xlsx", ".pptx"
     }
-    if Path(source_name).suffix.lower() in compressed_exts:
+
+
+def choose_internal_codec(source, source_name):
+    """Classify by size, signatures and entropy sampled across the file, not just its name."""
+    size = source.stat().st_size
+    if size == 0:
+        return "paq"
+    # PAQ's streaming encoder is the safe path for large inputs; LZMA2 currently
+    # materializes its input and is deliberately capped below this threshold.
+    if size > 256 * 1024 * 1024:
+        return "paq"
+    suffix = Path(source_name).suffix.lower()
+    with source.open("rb") as stream:
+        prefix = stream.read(64)
+        if _looks_precompressed(prefix, suffix):
+            return "lzma2"
+        # Probe up to five evenly distributed windows. This catches files whose
+        # beginning is atypical (headers, metadata, or a low-entropy preamble).
+        window = min(256 * 1024, size)
+        offsets = sorted({0, max(0, (size - window) // 4),
+                          max(0, (size - window) // 2),
+                          max(0, 3 * (size - window) // 4), max(0, size - window)})
+        entropies = []
+        for offset in offsets:
+            stream.seek(offset)
+            sample = stream.read(window)
+            if sample:
+                entropies.append(_sample_entropy(sample))
+    if not entropies:
+        return "paq"
+    mean_entropy = sum(entropies) / len(entropies)
+    # Use a conservative high-entropy boundary; ambiguous/structured data stays on PAQ.
+    if mean_entropy >= 7.72 and min(entropies) >= 7.45:
         return "lzma2"
-    try:
-        with source.open("rb") as stream:
-            sample = stream.read(256 * 1024)
-        if len(sample) >= 4096:
-            counts = [0] * 256
-            for value in sample:
-                counts[value] += 1
-            import math
-            entropy = -sum((n / len(sample)) * math.log2(n / len(sample))
-                           for n in counts if n)
-            if entropy >= 7.65:
-                return "lzma2"
-    except OSError:
-        pass
     return "paq"
 
 
