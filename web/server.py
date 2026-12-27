@@ -49,6 +49,36 @@ def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
     return (name or fallback)[:180]
+def choose_internal_codec(source, source_name):
+    """Bounded automatic routing: PAQ for source/structured data; LZMA2 for
+    already-compressed or high-entropy binary data when the in-memory path is safe."""
+    size = source.stat().st_size
+    if size > 256 * 1024 * 1024:
+        return "paq"  # PAQ streaming path keeps peak memory bounded for large files.
+    compressed_exts = {
+        ".7z", ".zip", ".rar", ".gz", ".bz2", ".xz", ".zst", ".lz4",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp3", ".mp4",
+        ".mkv", ".avi", ".pdf", ".docx", ".xlsx", ".pptx"
+    }
+    if Path(source_name).suffix.lower() in compressed_exts:
+        return "lzma2"
+    try:
+        with source.open("rb") as stream:
+            sample = stream.read(256 * 1024)
+        if len(sample) >= 4096:
+            counts = [0] * 256
+            for value in sample:
+                counts[value] += 1
+            import math
+            entropy = -sum((n / len(sample)) * math.log2(n / len(sample))
+                           for n in counts if n)
+            if entropy >= 7.65:
+                return "lzma2"
+    except OSError:
+        pass
+    return "paq"
+
+
 def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size, codec='paq'):
     started = time.perf_counter()
     command = ([str(exe), "c", str(source), str(output), "--codec", codec] if codec != "paq" else [str(exe), "c", str(source), str(output)]) if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
