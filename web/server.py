@@ -107,7 +107,7 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
                 db.commit()
                 db.close()
             log_operation(operation, source_name, output_name, "success", input_size, output_size, elapsed)
-            source.unlink(missing_ok=True)
+            # Keep the uploaded source intact; compression must never delete user data.
             with JOB_LOCK:
                 job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size)
     except Exception as exc:
