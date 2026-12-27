@@ -139,7 +139,10 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
             log_operation(operation, source_name, output_name, "success", input_size, output_size, elapsed)
             # Keep the uploaded source intact; compression must never delete user data.
             with JOB_LOCK:
-                job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size)
+                job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size,
+                           input_size=input_size, duration_ms=elapsed,
+                           compression_percent=((input_size-output_size)*100.0/input_size if input_size else 0.0),
+                           codec=codec if operation == "compress" else "auto-detect")
     except Exception as exc:
         output.unlink(missing_ok=True)
         Path(str(output) + ".paq6next.tmp").unlink(missing_ok=True)
@@ -196,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
                     target = job["output"]
                     filename = job["output_name"]
                 elif len(parts) == 3:
-                    return self.send_json(200, {k: job[k] for k in ("id", "operation", "status", "progress", "processed_bytes", "total_bytes", "output_name", "output_size", "error")})
+                    return self.send_json(200, {k: job[k] for k in ("id", "operation", "status", "progress", "processed_bytes", "total_bytes", "output_name", "output_size", "error", "codec", "input_size", "duration_ms", "compression_percent")})
                 else:
                     return self.send_json(404, {"error": "مسیر عملیات پیدا نشد."})
             if not target.is_file():
@@ -261,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                     JOBS[job_id] = {"id": job_id, "operation": operation, "status": "queued",
                         "progress": 0.0, "processed_bytes": 0, "total_bytes": source.stat().st_size if operation == "compress" else 0,
                         "output_name": output_name, "output_size": 0, "error": "", "source": source,
+                        "codec": codec if operation == "compress" else "auto-detect",
+                        "input_size": source.stat().st_size, "duration_ms": 0, "compression_percent": 0.0,
                         "output": output, "process": None, "cancel_requested": False}
                 thread = threading.Thread(target=run_job, args=(job_id, exe, operation, source, output,
                     source_name, output_name, archive_id, limit, codec), daemon=True)
