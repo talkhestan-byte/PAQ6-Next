@@ -78,3 +78,35 @@ jobs:
           path: build/PAQ6-Next-Windows-x64-portable.zip
           if-no-files-found: error
           retention-days: 14
+      - name: Build self-contained Windows dashboard executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pyinstaller
+          $stage = Join-Path $PWD 'build/installer-stage'
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'web') | Out-Null
+          Copy-Item 'build/Release/paq6next.exe' (Join-Path $stage 'paq6next.exe')
+          Copy-Item 'web/dashboard.html' (Join-Path $stage 'web/dashboard.html')
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name PAQ6NextDashboard --paths web --distpath $stage packaging/windows/launcher.py
+          if (!(Test-Path (Join-Path $stage 'PAQ6NextDashboard.exe'))) { throw 'PyInstaller did not produce the dashboard executable.' }
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Compile Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
+          & $iscc 'packaging/windows/PAQ6-Next.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path 'build/PAQ6-Next-Setup-x64.exe')) { throw 'Installer output was not created.' }
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64-Setup
+          path: build/PAQ6-Next-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14
