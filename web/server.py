@@ -6,9 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-DATA = ROOT / "web-data"
+DATA = Path(os.environ.get("PAQ6NEXT_DATA_DIR", str(ROOT / "web-data"))).expanduser().resolve()
 ARCHIVES = DATA / "archives"
 DB = DATA / "dashboard.sqlite3"
 MAX_UPLOAD = int(os.environ.get("PAQ6NEXT_MAX_UPLOAD", str(8 * 1024**3)))
