@@ -215,6 +215,10 @@ class Handler(BaseHTTPRequestHandler):
                 job_dir.mkdir(parents=True, exist_ok=False)
                 source = job_dir / source_name
                 self.read_upload(source)
+                # Automatic high-compression policy: PAQ6-Next is the default predictor engine.
+                # It streams input and avoids loading the complete source into RAM.
+                # LZMA2 remains integrated for bounded-memory fallback paths.
+                codec = "paq"
                 archive_id = uuid.uuid4().hex if operation == "compress" else ""
                 if operation == "compress":
                     output_name = source_name + ".p6nx"
