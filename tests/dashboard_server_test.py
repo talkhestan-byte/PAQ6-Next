@@ -26,8 +26,21 @@ class DashboardServerTests(unittest.TestCase):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
         server = (ROOT / "web" / "server.py").read_text(encoding="utf-8")
         self.assertNotIn("codecSelect", html)
-        self.assertIn('codec = "paq"', server)
+        self.assertIn("choose_internal_codec(source, source_name)", server)
         self.assertIn("archive_id, limit, codec", server)
+    def test_automatic_codec_routes_compressed_formats_to_lzma2(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "photo.jpg"
+            source.write_bytes(b"sample")
+            self.assertEqual(module.choose_internal_codec(source, "photo.jpg"), "lzma2")
+
+    def test_automatic_codec_keeps_large_files_on_streaming_paq(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "large.bin"
+            with source.open("wb") as stream:
+                stream.truncate(257 * 1024 * 1024)
+            self.assertEqual(module.choose_internal_codec(source, "large.bin"), "paq")
+
     def test_dashboard_batch_controls_exist(self):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
         self.assertIn("webkitdirectory", html)
