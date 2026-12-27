@@ -62,7 +62,6 @@ std::vector<std::uint8_t> read_file_bounded(const std::filesystem::path& path,
         throw std::runtime_error("Cannot read complete input file");
     return bytes;
 }
-}
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "--version") {
@@ -74,7 +73,7 @@ int main(int argc, char** argv) {
         std::string_view{argv[1]} == "c";
     const std::string_view codec_name = argc == 6 ? std::string_view{argv[5]} : "paq";
     if (compress_command && codec_name != "paq" && codec_name != "lzma2") {
-        std::cerr << "Unsupported codec. Choose paq or lzma2.\\n";
+        std::cerr << "Unsupported codec. Choose paq or lzma2.\n";
         return 2;
     }
     const bool decompress_command =
@@ -105,7 +104,7 @@ int main(int argc, char** argv) {
                 if (!archive) throw std::runtime_error("Failed to write LZMA2 archive");
                 publish_temporary_file(temporary_path, output_path);
                 std::cout << "LZMA2-compressed " << bytes.size() << " bytes into "
-                          << std::filesystem::file_size(output_path) << " bytes.\\n";
+                          << std::filesystem::file_size(output_path) << " bytes.\n";
             } else if (compress_command) {
                 std::ifstream input(input_path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open input file");
