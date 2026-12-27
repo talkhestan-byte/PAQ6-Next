@@ -26,6 +26,9 @@ int main() {
         std::cerr << "Compression progress did not reach the input size.\\n"; return 1;
     }
     const auto streamed=archive_stream.str();
+    if (streamed.size() < 6u || static_cast<unsigned char>(streamed[4]) != 13u || streamed[5] != 0) {
+        std::cerr << "Streaming writer did not emit P6NX v13.\\n"; return 1;
+    }
     if (streamed.size()!=reference.size() ||
         !std::equal(reference.begin(),reference.end(),
                     reinterpret_cast<const std::uint8_t*>(streamed.data()))) {
