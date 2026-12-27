@@ -785,9 +785,6 @@ void Archive::decompress(std::istream& input, std::ostream& output,
         archive_version != 5u && archive_version != 6u &&
         archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != 12u && archive_version != 13u && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
-    if (read_u16(header_span, 6u) != 0u)
-        throw std::runtime_error("Unsupported P6NX archive flags");
-
     const auto original_size = read_u64(header_span, 8u);
     const auto payload_size = read_u64(header_span, 16u);
     const auto expected_crc = read_u32(header_span, 24u);
@@ -816,6 +813,8 @@ void Archive::decompress(std::istream& input, std::ostream& output,
         if (progress) progress(original_size, original_size);
         return;
     }
+    if (read_u16(header_span, 6u) != 0u)
+        throw std::runtime_error("Unsupported P6NX archive flags");
     if (original_size > max_output_size)
         throw std::length_error("P6NX output exceeds the configured size limit");
 
@@ -864,7 +863,7 @@ std::vector<std::uint8_t> Archive::decompress(
             throw std::runtime_error("Invalid P6NX archive signature");
     const auto archive_version = read_u16(archive, 4u);
     if (archive_version != LegacyFormatVersion && archive_version != 2u && archive_version != PreviousFormatVersion && archive_version != 4u && archive_version != 5u && archive_version != 6u &&
-        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != FormatVersion && archive_version != 14u)
+        archive_version != 7u && archive_version != 8u && archive_version != 9u && archive_version != 10u && archive_version != 11u && archive_version != 12u && archive_version != FormatVersion && archive_version != 14u)
         throw std::runtime_error("Unsupported P6NX archive version");
     if (archive_version != 14u && read_u16(archive, 6u) != 0u)
         throw std::runtime_error("Unsupported P6NX archive flags");
