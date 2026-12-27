@@ -49,9 +49,9 @@ def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
     return (name or fallback)[:180]
-def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size):
+def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size, codec='paq'):
     started = time.perf_counter()
-    command = [str(exe), "c", str(source), str(output)] if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
+    command = ([str(exe), "c", str(source), str(output), "--codec", codec] if codec != "paq" else [str(exe), "c", str(source), str(output)]) if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
     with JOB_LOCK:
         if not JOBS[job_id]["cancel_requested"]:
             JOBS[job_id]["status"] = "running"
@@ -229,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                         "output_name": output_name, "output_size": 0, "error": "", "source": source,
                         "output": output, "process": None, "cancel_requested": False}
                 thread = threading.Thread(target=run_job, args=(job_id, exe, operation, source, output,
-                    source_name, output_name, archive_id, limit), daemon=True)
+                    source_name, output_name, archive_id, limit, codec), daemon=True)
                 thread.start()
                 return self.send_json(202, {"job_id": job_id, "status": "queued"})
             if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):
