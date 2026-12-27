@@ -45,3 +45,13 @@ jobs:
       - name: Comprehensive benchmark suite (Ubuntu)
         if: runner.os == 'Linux'
         run: python benchmarks/benchmark_suite.py --exe ./build/paq6next --size-mib 0.03125 --output-dir build/benchmark-suite-results
+
+      - name: Upload Windows executable
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64
+          path: |
+            build/Release/paq6next.exe
+          if-no-files-found: error
+          retention-days: 14
