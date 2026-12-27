@@ -131,6 +131,20 @@ function installQueueUI(k){
  controls.append(b,r);host.append(controls);qrender(k);
 }
 installQueueUI('compress');installQueueUI('extract');
+
+function showTechnicalDetails(kind,fileName,job){
+ const host=document.getElementById(kind+'Info');if(!host)return;
+ let panel=document.getElementById(kind+'TechnicalDetails');
+ if(!panel){panel=document.createElement('div');panel.id=kind+'TechnicalDetails';panel.className='panel';panel.style.marginTop='12px';panel.innerHTML='<h2>جزئیات فنی فشرده‌سازی</h2><div class="muted" style="font-size:12px;margin-bottom:8px">اطلاعات واقعی ثبت‌شده پس از پایان عملیات</div><div class="tools" data-detail-list></div>';host.insertAdjacentElement('afterend',panel)}
+ const list=panel.querySelector('[data-detail-list]'),card=document.createElement('div');card.className='tool';
+ const engine=job.codec==='lzma2'?'LZMA2':'PAQ6-Next';
+ const input=Number(job.input_size||0),output=Number(job.output_size||0),saved=Number(job.compression_percent||0);
+ const rows=[['فایل',fileName],['موتور انتخاب‌شده',engine],['حجم اولیه',fmt(input)],['حجم آرشیو',fmt(output)],['کاهش حجم',saved.toLocaleString('fa-IR',{maximumFractionDigits:2})+'٪'],['زمان پردازش',(Number(job.duration_ms||0)/1000).toLocaleString('fa-IR',{maximumFractionDigits:2})+' ثانیه']];
+ rows.forEach(([label,value])=>{const line=document.createElement('div');line.style.display='flex';line.style.justifyContent='space-between';line.style.gap='12px';line.style.borderBottom='1px solid var(--line)';line.style.padding='4px 0';const a=document.createElement('span');a.textContent=label;const b=document.createElement('b');b.textContent=value;b.style.textAlign='left';line.append(a,b);card.appendChild(line)});
+ if(saved<0){const note=document.createElement('div');note.className='muted';note.textContent='حجم خروجی از ورودی بیشتر شده است؛ درصد کاهش منفی نشان‌دهنده افزایش حجم است.';card.appendChild(note)}
+ list.prepend(card);
+}
+
 async function processBatch3(kind){
  const q=qstate[kind];if(!q.items.length)return;
  const btn=document.getElementById(kind+'Btn'),cancel=document.getElementById(kind+'Cancel'),info=document.getElementById(kind+'Info');
@@ -156,6 +170,7 @@ async function processBatch3(kind){
     activeJobs[kind]=null;if(job.status==='cancelled'){cancelled=true;break}if(job.status==='failed')throw Error(job.error||'عملیات ناموفق بود');
     const dl=await fetch('/api/jobs/'+encodeURIComponent(jobId)+'/download');if(!dl.ok)throw Error('خروجی آماده دریافت نیست');
     const blob=await dl.blob(),name=decodeURIComponent(dl.headers.get('X-Output-Filename')||job.output_name);
+    if(kind==='compress')showTechnicalDetails(kind,file.name,job);
     if(kind==='extract'&&name.toLowerCase().endsWith('.p6pk')){const zip=await bundleToZip(blob);if(zip)triggerDownload(zip,name.replace(/\.p6pk$/i,'')+'.zip');else triggerDownload(blob,name)}
     else triggerDownload(blob,name);
     done++;
