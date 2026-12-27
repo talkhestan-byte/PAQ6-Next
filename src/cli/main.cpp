@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <vector>
 #include <stdexcept>
 #include <string_view>
 
@@ -21,7 +23,7 @@ void print_usage() {
     std::cout << "PAQ6-Next " << paq6next::version() << '\n'
               << "Usage:\n"
               << "  paq6next --version\n"
-              << "  paq6next c <input-file> <archive.p6nx>\n"
+              << "  paq6next c <input-file> <archive.p6nx> [--codec paq|lzma2]\n"
               << "  paq6next d <archive.p6nx> <output-file> [max-output-bytes]\n";
 }
 
@@ -47,13 +49,33 @@ void publish_temporary_file(const std::filesystem::path& temporary,
 }
 }
 
+std::vector<std::uint8_t> read_file_bounded(const std::filesystem::path& path,
+                                            std::uint64_t max_bytes = 1ull << 30u) {
+    const auto size = std::filesystem::file_size(path);
+    if (size > max_bytes || size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        throw std::runtime_error("LZMA2 input exceeds the 1 GiB in-memory safety limit");
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("Cannot open input file");
+    if (!bytes.empty() && !input.read(reinterpret_cast<char*>(bytes.data()),
+                                      static_cast<std::streamsize>(bytes.size())))
+        throw std::runtime_error("Cannot read complete input file");
+    return bytes;
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view{argv[1]} == "--version") {
         std::cout << "PAQ6-Next " << paq6next::version() << '\n';
         return 0;
     }
     const bool compress_command =
-        argc == 4 && std::string_view{argv[1]} == "c";
+        (argc == 4 || (argc == 6 && std::string_view{argv[4]} == "--codec")) &&
+        std::string_view{argv[1]} == "c";
+    const std::string_view codec_name = argc == 6 ? std::string_view{argv[5]} : "paq";
+    if (compress_command && codec_name != "paq" && codec_name != "lzma2") {
+        std::cerr << "Unsupported codec. Choose paq or lzma2.\n";
+        return 2;
+    }
     const bool decompress_command =
         (argc == 4 || argc == 5) && std::string_view{argv[1]} == "d";
     if (compress_command || decompress_command) {
@@ -71,7 +93,19 @@ int main(int argc, char** argv) {
 
             std::error_code ignored;
             std::filesystem::remove(temporary_path, ignored);
-            if (compress_command) {
+            if (compress_command && codec_name == "lzma2") {
+                const auto bytes = read_file_bounded(input_path);
+                const auto packed = paq6next::Archive::compress(bytes, paq6next::ArchiveCodec::Lzma2);
+                std::ofstream archive(temporary_path, std::ios::binary | std::ios::trunc);
+                if (!archive) throw std::runtime_error("Cannot create temporary archive");
+                archive.write(reinterpret_cast<const char*>(packed.data()),
+                              static_cast<std::streamsize>(packed.size()));
+                archive.close();
+                if (!archive) throw std::runtime_error("Failed to write LZMA2 archive");
+                publish_temporary_file(temporary_path, output_path);
+                std::cout << "LZMA2-compressed " << bytes.size() << " bytes into "
+                          << std::filesystem::file_size(output_path) << " bytes.\n";
+            } else if (compress_command) {
                 std::ifstream input(input_path, std::ios::binary);
                 if (!input) throw std::runtime_error("Cannot open input file");
                 const auto original_size = std::filesystem::file_size(input_path);

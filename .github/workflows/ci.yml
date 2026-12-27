@@ -3,7 +3,7 @@ permissions:
   contents: read
 on:
   push:
-    branches: [main]
+    branches: [main, feature/lzma2-auto-engine-clean]
   pull_request:
     branches: [main]
 jobs:
@@ -45,3 +45,68 @@ jobs:
       - name: Comprehensive benchmark suite (Ubuntu)
         if: runner.os == 'Linux'
         run: python benchmarks/benchmark_suite.py --exe ./build/paq6next --size-mib 0.03125 --output-dir build/benchmark-suite-results
+
+      - name: Upload Windows executable
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64
+          path: |
+            build/Release/paq6next.exe
+          if-no-files-found: error
+          retention-days: 14
+      - name: Assemble Windows portable dashboard package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $PWD 'build/package/PAQ6-Next'
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'web') | Out-Null
+          Copy-Item 'build/Release/paq6next.exe' (Join-Path $stage 'paq6next.exe')
+          Copy-Item 'web/server.py' (Join-Path $stage 'web/server.py')
+          Copy-Item 'web/dashboard.html' (Join-Path $stage 'web/dashboard.html')
+          Copy-Item 'packaging/windows/start-dashboard.bat' (Join-Path $stage 'start-dashboard.bat')
+          Copy-Item 'packaging/windows/README-WINDOWS.txt' (Join-Path $stage 'README-WINDOWS.txt')
+          $commit = git rev-parse HEAD
+          $info = "PAQ6-Next Windows x64" + [Environment]::NewLine + "Commit: $commit" + [Environment]::NewLine + "P6NX PAQ: v13" + [Environment]::NewLine + "P6NX LZMA2: v14"
+          Set-Content -Path (Join-Path $stage 'BUILD-INFO.txt') -Value $info
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'build/PAQ6-Next-Windows-x64-portable.zip' -Force
+      - name: Upload Windows portable dashboard package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64-portable
+          path: build/PAQ6-Next-Windows-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build self-contained Windows dashboard executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pyinstaller
+          $stage = Join-Path $PWD 'build/installer-stage'
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'web') | Out-Null
+          Copy-Item 'build/Release/paq6next.exe' (Join-Path $stage 'paq6next.exe')
+          Copy-Item 'web/dashboard.html' (Join-Path $stage 'web/dashboard.html')
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --name PAQ6NextDashboard --paths web --distpath $stage packaging/windows/launcher.py
+          if (!(Test-Path (Join-Path $stage 'PAQ6NextDashboard.exe'))) { throw 'PyInstaller did not produce the dashboard executable.' }
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Compile Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
+          & $iscc 'packaging/windows/PAQ6-Next.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path 'build/PAQ6-Next-Setup-x64.exe')) { throw 'Installer output was not created.' }
+      - name: Upload Windows installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64-Setup
+          path: build/PAQ6-Next-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14

@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import io
+from unittest import mock
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("paq6next_dashboard", ROOT / "web" / "server.py")
@@ -20,6 +22,27 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIsNone(module.parse_progress_line("P6PROGRESS 101 100"))
     def test_dashboard_exists(self):
         self.assertTrue((ROOT / "web" / "dashboard.html").is_file())
+    def test_dashboard_uses_automatic_codec_without_manual_selector(self):
+        html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
+        server = (ROOT / "web" / "server.py").read_text(encoding="utf-8")
+        self.assertNotIn("codecSelect", html)
+        self.assertIn("choose_internal_codec(source, source_name)", server)
+        self.assertIn("archive_id, limit, codec", server)
+        self.assertIn("compression_percent", server)
+        self.assertIn("جزئیات فنی فشرده‌سازی", html)
+    def test_automatic_codec_routes_compressed_formats_to_lzma2(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "photo.jpg"
+            source.write_bytes(b"sample")
+            self.assertEqual(module.choose_internal_codec(source, "photo.jpg"), "lzma2")
+
+    def test_automatic_codec_keeps_large_files_on_streaming_paq(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "large.bin"
+            with source.open("wb") as stream:
+                stream.truncate(257 * 1024 * 1024)
+            self.assertEqual(module.choose_internal_codec(source, "large.bin"), "paq")
+
     def test_dashboard_batch_controls_exist(self):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
         self.assertIn("webkitdirectory", html)
@@ -45,6 +68,40 @@ class DashboardServerTests(unittest.TestCase):
             f.write(script)
             f.flush()
             subprocess.run(["node", "--check", f.name], check=True, capture_output=True, text=True)
+
+    def test_successful_compression_preserves_uploaded_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            old_data, old_archives, old_db = module.DATA, module.ARCHIVES, module.DB
+            module.DATA = root / "data"
+            module.ARCHIVES = module.DATA / "archives"
+            module.DB = module.DATA / "dashboard.sqlite3"
+            source = root / "input.txt"
+            output = module.ARCHIVES / "result.p6nx"
+            source.write_bytes(b"important original data")
+            output.parent.mkdir(parents=True)
+            job_id = "preserve-source-test"
+            module.JOBS[job_id] = {
+                "cancel_requested": False, "status": "queued", "processed_bytes": 0,
+                "total_bytes": source.stat().st_size, "progress": 0.0,
+                "output": output, "output_name": "input.txt.p6nx",
+                "process": None, "finished_at": None
+            }
+            class FakeProcess:
+                stderr = io.StringIO("")
+                def wait(self):
+                    output.write_bytes(b"compressed")
+                    return 0
+            try:
+                with mock.patch.object(module.subprocess, "Popen", return_value=FakeProcess()):
+                    module.run_job(job_id, Path("paq6next"), "compress", source, output,
+                                   "input.txt", "input.txt.p6nx", "archive-id", "1073741824")
+                self.assertTrue(source.is_file())
+                self.assertEqual(source.read_bytes(), b"important original data")
+                self.assertEqual(module.JOBS[job_id]["status"], "completed")
+            finally:
+                module.JOBS.pop(job_id, None)
+                module.DATA, module.ARCHIVES, module.DB = old_data, old_archives, old_db
     def test_history_is_persisted_in_sqlite(self):
         import tempfile
         with tempfile.TemporaryDirectory() as td:

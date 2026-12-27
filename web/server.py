@@ -6,9 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs, quote
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-DATA = ROOT / "web-data"
+DATA = Path(os.environ.get("PAQ6NEXT_DATA_DIR", str(ROOT / "web-data"))).expanduser().resolve()
 ARCHIVES = DATA / "archives"
 DB = DATA / "dashboard.sqlite3"
 MAX_UPLOAD = int(os.environ.get("PAQ6NEXT_MAX_UPLOAD", str(8 * 1024**3)))
@@ -49,9 +49,73 @@ def safe_name(raw, fallback):
     name = Path(raw or fallback).name
     name = re.sub(r"[^\w.() -]+", "_", name, flags=re.UNICODE).strip(" .")
     return (name or fallback)[:180]
-def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size):
+def _sample_entropy(sample):
+    if not sample:
+        return 0.0
+    counts = [0] * 256
+    for value in sample:
+        counts[value] += 1
+    import math
+    length = len(sample)
+    return -sum((n / length) * math.log2(n / length) for n in counts if n)
+
+
+def _looks_precompressed(prefix, suffix):
+    signatures = (
+        b"PK\\x03\\x04", b"7z\\xbc\\xaf\\x27\\x1c", b"Rar!\\x1a\\x07",
+        b"\\x1f\\x8b", b"BZh", b"\\xfd7zXZ\\x00", b"\\x28\\xb5\\x2f\\xfd",
+        b"\\x04\\x22\\x4d\\x18", b"PAR1", b"SQLite format 3\\x00",
+        b"\\x89PNG\\r\\n\\x1a\\n", b"GIF87a", b"GIF89a", b"\\xff\\xd8\\xff",
+        b"RIFF"
+    )
+    if any(prefix.startswith(sig) for sig in signatures):
+        return True
+    # Extensions are a secondary hint only; unknown extensions are classified by content.
+    return suffix in {
+        ".7z", ".zip", ".rar", ".gz", ".bz2", ".xz", ".zst", ".lz4",
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp3", ".mp4",
+        ".mkv", ".avi", ".pdf", ".docx", ".xlsx", ".pptx"
+    }
+
+
+def choose_internal_codec(source, source_name):
+    """Classify by size, signatures and entropy sampled across the file, not just its name."""
+    size = source.stat().st_size
+    if size == 0:
+        return "paq"
+    # PAQ's streaming encoder is the safe path for large inputs; LZMA2 currently
+    # materializes its input and is deliberately capped below this threshold.
+    if size > 256 * 1024 * 1024:
+        return "paq"
+    suffix = Path(source_name).suffix.lower()
+    with source.open("rb") as stream:
+        prefix = stream.read(64)
+        if _looks_precompressed(prefix, suffix):
+            return "lzma2"
+        # Probe up to five evenly distributed windows. This catches files whose
+        # beginning is atypical (headers, metadata, or a low-entropy preamble).
+        window = min(256 * 1024, size)
+        offsets = sorted({0, max(0, (size - window) // 4),
+                          max(0, (size - window) // 2),
+                          max(0, 3 * (size - window) // 4), max(0, size - window)})
+        entropies = []
+        for offset in offsets:
+            stream.seek(offset)
+            sample = stream.read(window)
+            if sample:
+                entropies.append(_sample_entropy(sample))
+    if not entropies:
+        return "paq"
+    mean_entropy = sum(entropies) / len(entropies)
+    # Use a conservative high-entropy boundary; ambiguous/structured data stays on PAQ.
+    if mean_entropy >= 7.72 and min(entropies) >= 7.45:
+        return "lzma2"
+    return "paq"
+
+
+def run_job(job_id, exe, operation, source, output, source_name, output_name, archive_id, max_output_size, codec='paq'):
     started = time.perf_counter()
-    command = [str(exe), "c", str(source), str(output)] if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
+    command = ([str(exe), "c", str(source), str(output), "--codec", codec] if codec != "paq" else [str(exe), "c", str(source), str(output)]) if operation == "compress" else [str(exe), "d", str(source), str(output), str(max_output_size)]
     with JOB_LOCK:
         if not JOBS[job_id]["cancel_requested"]:
             JOBS[job_id]["status"] = "running"
@@ -107,9 +171,12 @@ def run_job(job_id, exe, operation, source, output, source_name, output_name, ar
                 db.commit()
                 db.close()
             log_operation(operation, source_name, output_name, "success", input_size, output_size, elapsed)
-            source.unlink(missing_ok=True)
+            # Keep the uploaded source intact; compression must never delete user data.
             with JOB_LOCK:
-                job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size)
+                job.update(status="completed", progress=100.0, processed_bytes=job["total_bytes"], output_size=output_size,
+                           input_size=input_size, duration_ms=elapsed,
+                           compression_percent=((input_size-output_size)*100.0/input_size if input_size else 0.0),
+                           codec=codec if operation == "compress" else "auto-detect")
     except Exception as exc:
         output.unlink(missing_ok=True)
         Path(str(output) + ".paq6next.tmp").unlink(missing_ok=True)
@@ -166,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
                     target = job["output"]
                     filename = job["output_name"]
                 elif len(parts) == 3:
-                    return self.send_json(200, {k: job[k] for k in ("id", "operation", "status", "progress", "processed_bytes", "total_bytes", "output_name", "output_size", "error")})
+                    return self.send_json(200, {k: job[k] for k in ("id", "operation", "status", "progress", "processed_bytes", "total_bytes", "output_name", "output_size", "error", "codec", "input_size", "duration_ms", "compression_percent")})
                 else:
                     return self.send_json(404, {"error": "مسیر عملیات پیدا نشد."})
             if not target.is_file():
@@ -215,6 +282,10 @@ class Handler(BaseHTTPRequestHandler):
                 job_dir.mkdir(parents=True, exist_ok=False)
                 source = job_dir / source_name
                 self.read_upload(source)
+                # Select the internal engine automatically after upload.
+                # Large inputs stay on PAQ's streaming path; bounded smaller inputs
+                # may use the integrated LZMA2 encoder based on extension and entropy.
+                codec = choose_internal_codec(source, source_name) if operation == "compress" else "paq"
                 archive_id = uuid.uuid4().hex if operation == "compress" else ""
                 if operation == "compress":
                     output_name = source_name + ".p6nx"
@@ -227,9 +298,11 @@ class Handler(BaseHTTPRequestHandler):
                     JOBS[job_id] = {"id": job_id, "operation": operation, "status": "queued",
                         "progress": 0.0, "processed_bytes": 0, "total_bytes": source.stat().st_size if operation == "compress" else 0,
                         "output_name": output_name, "output_size": 0, "error": "", "source": source,
+                        "codec": codec if operation == "compress" else "auto-detect",
+                        "input_size": source.stat().st_size, "duration_ms": 0, "compression_percent": 0.0,
                         "output": output, "process": None, "cancel_requested": False}
                 thread = threading.Thread(target=run_job, args=(job_id, exe, operation, source, output,
-                    source_name, output_name, archive_id, limit), daemon=True)
+                    source_name, output_name, archive_id, limit, codec), daemon=True)
                 thread.start()
                 return self.send_json(202, {"job_id": job_id, "status": "queued"})
             if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):

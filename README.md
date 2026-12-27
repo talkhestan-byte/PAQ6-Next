@@ -201,3 +201,11 @@ This is a controlled predictor experiment, not a comparison of complete P6NX
 archive versions and not a real-world corpus benchmark. The hierarchical model
 must still be evaluated against the full v12 ensemble and representative
 corpora before promotion.
+
+## Archive compatibility
+
+- New PAQ6-Next archives use P6NX format v13 and the bounded match predictor.
+- LZMA2 archives use P6NX format v14; the decoder detects the codec from archive metadata.
+- Existing P6NX v1-v12 archives remain on their version-specific decoding paths.
+- The web interface selects the compression policy internally; users do not choose codecs or memory profiles.
+
