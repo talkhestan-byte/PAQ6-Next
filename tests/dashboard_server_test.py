@@ -28,6 +28,8 @@ class DashboardServerTests(unittest.TestCase):
         self.assertNotIn("codecSelect", html)
         self.assertIn("choose_internal_codec(source, source_name)", server)
         self.assertIn("archive_id, limit, codec", server)
+        self.assertIn("compression_percent", server)
+        self.assertIn("جزئیات فنی فشرده‌سازی", html)
     def test_automatic_codec_routes_compressed_formats_to_lzma2(self):
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "photo.jpg"
