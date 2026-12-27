@@ -55,3 +55,26 @@ jobs:
             build/Release/paq6next.exe
           if-no-files-found: error
           retention-days: 14
+      - name: Assemble Windows portable dashboard package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $PWD 'build/package/PAQ6-Next'
+          New-Item -ItemType Directory -Force -Path $stage, (Join-Path $stage 'web') | Out-Null
+          Copy-Item 'build/Release/paq6next.exe' (Join-Path $stage 'paq6next.exe')
+          Copy-Item 'web/server.py' (Join-Path $stage 'web/server.py')
+          Copy-Item 'web/dashboard.html' (Join-Path $stage 'web/dashboard.html')
+          Copy-Item 'packaging/windows/start-dashboard.bat' (Join-Path $stage 'start-dashboard.bat')
+          Copy-Item 'packaging/windows/README-WINDOWS.txt' (Join-Path $stage 'README-WINDOWS.txt')
+          $commit = git rev-parse HEAD
+          $info = "PAQ6-Next Windows x64" + [Environment]::NewLine + "Commit: $commit" + [Environment]::NewLine + "P6NX PAQ: v13" + [Environment]::NewLine + "P6NX LZMA2: v14"
+          Set-Content -Path (Join-Path $stage 'BUILD-INFO.txt') -Value $info
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'build/PAQ6-Next-Windows-x64-portable.zip' -Force
+      - name: Upload Windows portable dashboard package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PAQ6-Next-Windows-x64-portable
+          path: build/PAQ6-Next-Windows-x64-portable.zip
+          if-no-files-found: error
+          retention-days: 14
