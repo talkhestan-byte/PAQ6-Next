@@ -22,6 +22,12 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIsNone(module.parse_progress_line("P6PROGRESS 101 100"))
     def test_dashboard_exists(self):
         self.assertTrue((ROOT / "web" / "dashboard.html").is_file())
+    def test_dashboard_uses_automatic_codec_without_manual_selector(self):
+        html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
+        server = (ROOT / "web" / "server.py").read_text(encoding="utf-8")
+        self.assertNotIn("codecSelect", html)
+        self.assertIn('codec = "paq"', server)
+        self.assertIn("archive_id, limit, codec", server)
     def test_dashboard_batch_controls_exist(self):
         html = (ROOT / "web" / "dashboard.html").read_text(encoding="utf-8")
         self.assertIn("webkitdirectory", html)
